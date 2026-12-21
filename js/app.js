@@ -5,6 +5,8 @@ import { createBus } from './core/events.js';
 import { createRouter } from './core/router.js';
 import { createSync } from './core/sync.js';
 import { watchUpdates } from './core/update.js';
+import { createBackup, keepData } from './core/backup.js';
+import { createBackupView } from './core/backup-view.js';
 import * as ui from './core/ui.js';
 import * as contract from './core/contract.js';
 import { createProfile, readonlyProfile } from './core/profile.js';
@@ -27,6 +29,8 @@ const sync = createSync({ store }); // no adapter -> local-only
 const profileService = createProfile({ store, bus }); // shared profile + bodyweight log (js/core/profile.js)
 const profileView = readonlyProfile(profileService);
 const settingsDoc = store.doc('core', 'settings');
+const backup = createBackup({ store }); // last backup + reminder (js/core/backup.js)
+const backupView = createBackupView({ store, backup });
 const getSettings = () => ({ ...DEFAULT_SETTINGS, ...settingsDoc.get({}) });
 
 const els = {
@@ -92,6 +96,14 @@ for (const mod of MODULES.filter((m) => m.tab !== false)) {
     ui.h('span', { 'aria-hidden': 'true', html: mod.icon }), ui.h('span', {}, mod.title)));
 }
 
+/** The backup card is only for start pages (a tab without sub-route) and never appears while a workout is running. */
+function backupCard(mod, params) {
+  backupView.noCard();
+  if (mod.tab === false || params.length) return null;
+  try { return MODULES.some((m) => m.busy?.()) ? null : backupView.card(); }
+  catch (err) { console.error('[app] backup card failed', err); return null; }
+}
+
 // ---- router ----
 let active = null; // { mod }
 const router = createRouter({
@@ -113,6 +125,8 @@ const router = createRouter({
     }
     ui.clear(els.screen);
     const root = ui.h('section', { class: ['screen', `screen--${mod.id}`], 'aria-label': mod.title });
+    const card = backupCard(mod, params);
+    if (card) els.screen.append(card);
     els.screen.append(root);
     document.title = `${mod.title} · FitQuest`;
     try { mod.mount(root, { ...contexts.get(mod.id), params }); }
@@ -147,28 +161,21 @@ function openSettings() {
         onChange: (v) => saveSettings({ reducedMotion: v }) }) }),
       ui.field({ label: 'Weight unit', input: ui.segmented({ label: 'Weight unit', value: s.units,
         options: [{ value: 'kg', label: 'kg' }, { value: 'lb', label: 'lb' }], onChange: (v) => saveSettings({ units: v }) }) }),
-      ui.card({ title: 'Your data', subtitle: 'Stored only on this device' },
-        ui.h('div', { class: 'fq-row' },
-          ui.button({ label: 'Export backup', size: 'sm', onClick: exportBackup }),
-          ui.button({ label: 'Import backup', size: 'sm', onClick: importBackup }))),
+      backupView.settings({ onImport: importBackup }),
       ui.button({ label: 'Reset all data', variant: 'danger', block: true, onClick: resetAll }),
       ui.h('p', { class: 'fq-card__subtitle' }, `FitQuest v${APP_VERSION} · contract v${contract.CONTRACT_VERSION}`)),
   });
 }
 
-function exportBackup() {
-  const blob = new Blob([JSON.stringify(store.exportAll(), null, 2)], { type: 'application/json' });
-  const a = ui.h('a', { href: URL.createObjectURL(blob), download: `fitquest-backup-${ui.todayKey()}.json` });
-  document.body.append(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-}
 function importBackup() {
-  const picker = ui.h('input', { type: 'file', accept: 'application/json,.json' });
+  // some phones label a downloaded .json as plain text or unknown and would grey it out; the content is checked anyway
+  const picker = ui.h('input', { type: 'file', accept: 'application/json,.json,text/plain,application/octet-stream' });
   picker.addEventListener('change', async () => {
     const file = picker.files?.[0]; if (!file) return;
     if (!await ui.confirmDialog({ title: 'Import backup?', text: 'Your profile on this device is replaced by the one in the backup, including height, goal and goal weight. So are your bodyweight log, meals, plans and workouts. To keep the current data, export a backup first.', confirmLabel: 'Import', danger: true })) return;
     try {
       store.importAll(JSON.parse(await file.text()));
+      try { backup.imported(); } catch (err) { console.warn('[app] import time not stored', err); }
       ui.toast('Backup imported – reloading', { variant: 'success' });
       setTimeout(() => location.reload(), 600);
     } catch (e) { ui.toast(`Import failed: ${e.message}`, { variant: 'danger' }); }
@@ -188,6 +195,7 @@ applyMotion();
 document.getElementById('boot-msg')?.remove();
 bus.emit('app.ready', { version: APP_VERSION });
 router.start();
+keepData({ store, backup });
 
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
   watchUpdates({ container: navigator.serviceWorker });

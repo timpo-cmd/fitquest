@@ -66,6 +66,7 @@ js/core/router.js       hash router  #/<module>/<params>
 js/core/ui.js           shared UI components
 js/core/exercises.js    exercise library: names, muscles, rank standard, search
 js/core/chart.js        line chart (exercise detail page, weight trend)
+js/core/backup.js       backup reminder (rules)  ·  backup-view.js card + settings  ·  files.js share menu / download
 js/modules/nutrition/   Nutrition module     (#/nutrition)
 js/modules/training/    Training module      (#/training)
 js/core/profile.js      shared profile + bodyweight log (read by all modules)
@@ -82,7 +83,8 @@ Everything is stored in this browser's localStorage under `fq:*`. No analytics, 
 requests are the food search and barcode lookup (they send the search term or barcode to Open Food Facts) and
 photo logging: the picture is resized on the device and sent through the local server to Anthropic for analysis.
 It asks before the first use, the app never stores the photo, and nothing is logged until you confirm the result.
-Clearing the browser's site data deletes everything, so export a backup now and then (⚙ → Export backup).
+Clearing the browser's site data deletes everything, so export a backup now and then (⚙ → Export backup; the app
+reminds you after 14 days). The file holds personal data (weight, meals, workouts): keep it in a safe place of your own.
 Importing a backup overwrites the data on the device (it asks first). A later server sync can plug into
 `js/core/sync.js` without module changes (see `docs/CONTRACT.md` §4).
 

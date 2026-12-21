@@ -140,8 +140,13 @@ a.ranks-balance__ex { color: var(--fq-text); border: 1px solid var(--fq-border);
 .ranks-muscles__figure.is-loading, .ranks-muscles__figure.is-failed { border-radius: var(--fq-r-md); background: var(--fq-surface-2); }
 .ranks-muscles__figure.is-failed { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--fq-s3); padding: var(--fq-s4); text-align: center; color: var(--fq-text-muted); font-size: var(--fq-fs-sm); }
 .ranks-muscles__figure .mm-part { fill: var(--fq-surface-3); }
-.ranks-muscles__figure .mm-muscle { fill: color-mix(in srgb, var(--fq-surface-3) 80%, var(--fq-text-faint)); }
+.ranks-muscles__figure .mm-muscle { fill: var(--fq-muscle-idle); }
 .ranks-muscles__figure .mm-muscle.is-ranked { fill: var(--tier); }
+.ranks-card__preview { width: min(100%, 320px); margin: 0 auto; aspect-ratio: 1080 / 1350; border-radius: var(--fq-r-md); background: var(--fq-surface-2); overflow: hidden; }
+.ranks-card__img { display: block; width: 100%; height: 100%; }
+.ranks-card__failed { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--fq-s3); padding: var(--fq-s4); text-align: center; color: var(--fq-text-muted); font-size: var(--fq-fs-sm); }
+.ranks-card__note:empty { display: none; }
+.ranks-overall__share { margin-top: var(--fq-s4); }
 .ranks-muscles__views { display: grid; grid-template-columns: 1fr 1fr; max-width: 380px; margin: var(--fq-s1) auto 0; text-align: center;
   font-size: var(--fq-fs-xs); color: var(--fq-text-faint); text-transform: uppercase; letter-spacing: .08em; font-weight: 600; }
 .ranks-muscles__legend { list-style: none; margin: var(--fq-s4) 0 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--fq-s2) var(--fq-s4); }

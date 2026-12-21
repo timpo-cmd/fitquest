@@ -2,9 +2,9 @@
 
 Owner: Rank Developer. Code: `js/modules/ranks/` (`standards.js` thresholds, `logic.js` tiers + 1RM,
 `service.js` events → sets → ranks, `muscles.js` muscle map, `balance.js` muscle balance, `figure.js` loads the artwork
-(`muscle-art-male.js`, `muscle-art-female.js`), `views.js` screen + rank-up, `detail.js` page of one exercise,
+(`muscle-art-male.js`, `muscle-art-female.js`), `card.js` rank card (picture), `card-view.js` its preview, `views.js` screen + rank-up, `detail.js` page of one exercise,
 `js/core/chart.js` its chart (shared with the weight trend), `ranks.js` module). Tests: `tests/ranks.test.mjs`, `tests/rank-history.test.mjs`, `tests/progression.test.mjs`,
-`tests/muscles.test.mjs`.
+`tests/muscles.test.mjs`, `tests/rank-card.test.mjs`.
 Replaces the old gamification (XP, levels, badges, streaks, HUD, confetti/rockets), which is deleted.
 
 ## What the screen shows
@@ -32,6 +32,16 @@ Replaces the old gamification (XP, levels, badges, streaks, HUD, confetti/rocket
 "Stronger" card in training's summary (hook `workoutSummary`, `summary.js`): ranked lifts whose best score of all workouts up to
 this one is higher than the best of the workouts before it, "495 → 528 (+33)", with the old and new tier if it changed. A lift
 without an earlier score shows "First score". It is only text: the rank-up screen still comes when the set is checked off.
+
+## Rank card
+"Share rank card" (only with an overall rank) opens a preview of a PNG, 1080 × 1350, drawn on a canvas on the device; nothing is uploaded.
+- On it: overall rank, strength score, muscle map, the 3 best lifts by score (each standard once), date, "FitQuest". The name is off
+  every time and can be switched on. Never: bodyweight, age, height, lifted weights. File: `fitquest-rank-<day>.png`.
+- Page CSS does not reach into an SVG image, so `figureImage` writes the colours as `fill` attributes. They are read from
+  `css/tokens.css` (`cardStyle`), nothing is kept twice. Names are drawn as canvas text, never put into markup.
+- The file is ready before "Share" and "Save image" can be tapped (phones open the share menu only directly in a tap). "Share" is shown
+  only if the browser can share the file; in the iPhone Home Screen app "Save image" opens the same menu ("Save Image" there).
+- Names that are too long get a smaller font first, then "…". Missing figure: message with "Try again".
 
 ## Muscle map: figures on demand
 Only the figure of the sex in the profile is loaded, by a dynamic `import()` when the Ranks tab draws the map, not at the start.

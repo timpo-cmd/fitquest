@@ -3,6 +3,7 @@
 // profile.updated / profile.bodyweight.* events; emits ranks.tier.changed (docs/CONTRACT.md, tiers in docs/ranks.md).
 // Storage: ctx.db = namespace "ranks" (device-only, derived; see service.js). Rank-up highlight in ctx.slots.fx.
 import { createRanks } from './service.js';
+import { openCard } from './card-view.js';
 import { renderExercise } from './detail.js';
 import { gainsCard } from './summary.js';
 import { renderProgress, showRankUp, showStronger } from './views.js';
@@ -36,7 +37,7 @@ export default {
     const state = { metric: 'score' };
     const draw = () => {
       ctx.ui.clear(root);
-      if (key) renderExercise(root, ctx, svc.view(), key, state); else renderProgress(root, ctx, svc.view());
+      if (key) renderExercise(root, ctx, svc.view(), key, state); else renderProgress(root, ctx, svc.view(), { shareCard: openCard });
     };
     draw();
     offScreen = ['ranks.tier.changed', 'app.settings.changed', 'profile.updated', 'profile.bodyweight.logged', 'profile.bodyweight.removed', 'training.set.logged', 'training.set.unlogged',

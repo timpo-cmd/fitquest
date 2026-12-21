@@ -50,7 +50,7 @@ function tierProgress(ui, label, progress, nextId) {
     ui.progressBar({ value: pct, max: 100, color: `var(--fq-tier-${nextId})` }));
 }
 
-function overallCard(ctx, overall) {
+function overallCard(ctx, overall, onShare) {
   const { ui } = ctx;
   const next = TIERS[overall.tierIndex + 1];
   // ladder: every tier above Unranked as a step, reached steps filled in their own colour
@@ -66,7 +66,8 @@ function overallCard(ctx, overall) {
         ui.h('div', { class: ['ranks-overall__tier', `ranks-tier--${overall.tier}`] }, tierLabel(overall.tier)),
         ui.h('div', { class: 'fq-card__subtitle' }, `Strength score ${overall.score} / 1000 · ${overall.lifts} ranked ${overall.lifts === 1 ? 'lift' : 'lifts'}`))),
     ladder,
-    next ? tierProgress(ui, `Towards ${next.label}`, overall.progress, next.id) : null);
+    next ? tierProgress(ui, `Towards ${next.label}`, overall.progress, next.id) : null,
+    ui.h('div', { class: 'ranks-overall__share' }, ui.button({ label: 'Share rank card', size: 'sm', onClick: onShare })));
 }
 
 /** Address of the detail page of an exercise (exercise = its key, exerciseKey(name)). */
@@ -298,7 +299,8 @@ function balanceCard(ctx, exercises) {
 }
 
 /** Renders #/progress into root from a computeRanks() view. */
-export function renderProgress(root, ctx, view) {
+/** shareCard(ctx, view) opens the rank card (card-view.js). */
+export function renderProgress(root, ctx, view, { shareCard } = {}) {
   const { ui } = ctx;
   root.append(ui.screenHead({ title: 'Ranks', subtitle: 'Only strength counts: lift more to rank up' }));
   if (!view.exercises.length) {
@@ -315,7 +317,7 @@ export function renderProgress(root, ctx, view) {
       ui.h('p', {}, 'Ranks compare your 1RM with your bodyweight. Add sex and bodyweight in your profile to unlock them.'),
       ui.button({ label: 'Open profile', variant: 'primary', onClick: () => ctx.navigate('profile') })));
   } else if (view.overall) {
-    stack.append(overallCard(ctx, view.overall));
+    stack.append(overallCard(ctx, view.overall, () => shareCard(ctx, view)));
     const map = muscleCard(ctx, view);
     if (map) stack.append(map, balanceCard(ctx, view.exercises));
   }

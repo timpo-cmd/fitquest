@@ -3,12 +3,14 @@
 Decided with the owner on 2026-12-20/21. Build these in their own sessions (mode "Planung", then "Feature bauen").
 
 ## Wanted (functional, not design)
-10. Shareable rank card: image with rank, score and muscle map, generated on the device.
 14. Sync phone <-> PC (js/core/sync.js is prepared), free of charge only.
-16. Backup reminder when the last export is older than 2 weeks.
 17. Photo analysis online (needs a backend): clarify costs first.
 
 ## Done
+16. Backup reminder (2026-12-21): quiet card on the start pages, "Last backup" in Settings; rules in docs/CONTRACT.md 3.1. An export
+    counts only after "Yes, saved", because no browser tells whether the file was really stored. Chrome refuses to share `.json`
+    files (its `canShare` still says yes), so Android normally gets a download; iPhones use the share menu.
+10. Rank card (2026-12-21): "Share rank card" in the Ranks tab, PNG 1080 × 1350 made on the device; docs/ranks.md "Rank card".
 11. Weight trend and forecast (2026-12-21): card "Weight trend" in the profile, optional goal weight; rules in docs/profile.md.
 12. Saved meals (2026-12-21): "Save as meal" below a meal, tab "Meals" and "+ Add" log it with one tap; "Undo" stands in the list
     right below it (no floating button, so it covers nothing). A second tap within 0.6 s counts as a double tap.

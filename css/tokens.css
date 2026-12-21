@@ -50,6 +50,7 @@
   --fq-tier-diamond: #6fa8ff;
   --fq-tier-master: #b38cff;
   --fq-tier-grandmaster: #ff5c5c;
+  --fq-muscle-idle: color-mix(in srgb, var(--fq-surface-3) 80%, var(--fq-text-faint)); /* muscle without a rank, also on the rank card */
 
   /* macro colors (nutrition) */
   --fq-macro-calories: var(--fq-orange);

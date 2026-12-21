@@ -13,8 +13,10 @@ const OUTBOX_KEY = PREFIX + 'outbox';
 /** Every `{ local: true }` name of the app: importAll / clearAll must never queue these for sync. */
 export const LOCAL_KEYS = [
   'fq:d:core:eventLog', 'fq:d:training:activeWorkout', 'fq:d:training:planDraft', 'fq:d:training:announced',
-  'fq:d:nutrition:profile', 'fq:d:nutrition:photoConsent', 'fq:d:ranks:ledger', 'fq:d:ranks:tiers',
+  'fq:d:nutrition:profile', 'fq:d:nutrition:photoConsent', 'fq:d:ranks:ledger', 'fq:d:ranks:tiers', 'fq:d:core:backup',
 ];
+/** Belongs to this device only: never written into a backup and ignored in one. The other local docs are part of it. */
+const NOT_IN_BACKUP = ['fq:d:core:backup'];
 
 // ---------- backends (same tiny interface: get/set/remove/keys) ----------
 export function memoryBackend() {
@@ -81,7 +83,7 @@ function checkBackup(dump) {
     throw new Error('Not a FitQuest export');
   }
   if (dump.schemaVersion > SCHEMA_VERSION) throw new Error('Export is from a newer FitQuest version');
-  const entries = Object.entries(dump.data).filter(([k]) => k.startsWith(PREFIX));
+  const entries = Object.entries(dump.data).filter(([k]) => k.startsWith(PREFIX) && !NOT_IN_BACKUP.includes(k));
   const bad = entries.find(([k, v]) => !isValidEntry(k, v));
   if (bad) throw new Error(`Damaged FitQuest backup (bad entry "${bad[0]}")`);
   return entries;
@@ -301,9 +303,25 @@ export function createStore({ backend = localStorageBackend(), now = () => Date.
     outbox: () => read(OUTBOX_KEY, []),
     ackOutbox(uptoSeq) { write(OUTBOX_KEY, read(OUTBOX_KEY, []).filter((c) => c.seq > uptoSeq)); },
     subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
+    /** When the own entries (records of all synced collections, without deleted ones) began and last changed: { first, last }, null = none. */
+    dataSpan() {
+      let first = null;
+      let last = null;
+      for (const k of backend.keys()) {
+        if (!k.startsWith(`${PREFIX}c:`) || LOCAL_KEYS.includes(k)) continue;
+        for (const r of Object.values(read(k, {}) ?? {})) {
+          if (!r || r.deletedAt) continue;
+          const made = r.createdAt ?? r.updatedAt;
+          const changed = r.updatedAt ?? r.createdAt;
+          if (Number.isFinite(made) && (first === null || made < first)) first = made;
+          if (Number.isFinite(changed) && (last === null || changed > last)) last = changed;
+        }
+      }
+      return { first, last };
+    },
     exportAll() {
       const data = {};
-      for (const k of backend.keys()) if (k.startsWith(PREFIX)) data[k] = read(k, null);
+      for (const k of backend.keys()) if (k.startsWith(PREFIX) && !NOT_IN_BACKUP.includes(k)) data[k] = read(k, null);
       return { app: 'fitquest', schemaVersion: SCHEMA_VERSION, exportedAt: now(), data };
     },
     /**

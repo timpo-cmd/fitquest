@@ -28,6 +28,23 @@ test('#/progress mounts the ranks module; the profile module has a route but no 
   assert.deepEqual(tabs, ['nutrition', 'training', 'progress']);
 });
 
+test('the backup card is above the start pages only, and never while a workout is running', async () => {
+  const screen = document.getElementById('screen');
+  const { default: training } = await import('../js/modules/training/training.js');
+  const { createBackupView } = await import('../js/core/backup-view.js');
+  const { createBackup } = await import('../js/core/backup.js');
+  assert.equal(screen.querySelector('.backup'), null, 'no card without old data');
+  const old = Date.now() - 20 * 86_400_000;
+  globalThis.localStorage.setItem('fq:c:nutrition:entries', JSON.stringify({ a: { id: 'a', createdAt: old, updatedAt: old } }));
+  assert.ok(createBackupView({ store: app.store, backup: createBackup({ store: app.store }) }).card());
+  assert.equal(training.busy(), false);
+  app.store.doc('training', 'activeWorkout', { local: true }).set({ id: 'w', exercises: [] });
+  assert.equal(training.busy(), true);
+  app.store.doc('training', 'activeWorkout', { local: true }).set(null);
+  assert.equal(training.busy(), false);
+  globalThis.localStorage.removeItem('fq:c:nutrition:entries');
+});
+
 test('the shell exposes the shared profile service', () => {
   assert.equal(typeof app.profile.save, 'function');
   assert.equal(app.profile.get().heightCm, 180);

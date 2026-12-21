@@ -38,6 +38,9 @@ export default {
     return null;
   },
 
+  /** Shell hook: a workout is running, so the shell shows no reminders. */
+  busy: () => !!svc?.active(),
+
   /** ctx.params holds sub-route parts, e.g. #/training/history/w-1 -> ['history', 'w-1']. */
   mount(root, ctx) {
     this.unmount(); // the shell does not unmount between sub-routes of the same module

@@ -22,6 +22,7 @@
   font-weight: 650; cursor: pointer; user-select: none;
   transition: transform var(--fq-dur-fast) var(--fq-ease), box-shadow var(--fq-dur-fast) var(--fq-ease), background var(--fq-dur-fast);
 }
+.fq-btn[hidden] { display: none; }
 .fq-btn:active { transform: scale(.97); }
 .fq-btn:disabled { opacity: .45; cursor: not-allowed; }
 .fq-btn--primary { background: var(--fq-accent); color: var(--fq-on-neon); border-color: transparent; }
@@ -35,6 +36,12 @@
 .fq-btn--block { width: 100%; }
 .icon-btn { display: inline-grid; place-items: center; width: var(--fq-tap); height: var(--fq-tap); border: 0; border-radius: var(--fq-r-pill); background: transparent; color: var(--fq-text-muted); cursor: pointer; }
 .icon-btn:hover { color: var(--fq-text); background: var(--fq-surface-2); }
+
+/* backup (js/core/backup-view.js): card on the start pages, part of Settings */
+.backup { margin-bottom: var(--fq-s4); }
+.backup__part { display: grid; gap: var(--fq-s3); }
+.backup__title:focus { outline: none; }
+.backup__last { font-weight: 650; }
 
 /* progress bar */
 .fq-progress { --value: 0; display: grid; gap: var(--fq-s1); }

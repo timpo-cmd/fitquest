@@ -26,6 +26,7 @@ export default {
                            //   (e.g. onboarding 'profile/setup'), null to let it through; max 3 hops
   workoutSummary(ctx, { workoutId, earlier }) {}, // Node | null: a card in the summary of a finished workout; earlier = Set of the ids of the workouts before it
   settings(ctx, { close }) {}, // Node | null shown at the top of the Settings sheet (module order); close() closes it
+  busy() {},               // true while the shell must not show reminders (training: a workout is running)
 };
 ```
 
@@ -132,6 +133,17 @@ Types: `string`, `number` (finite), `int` (integer ≥ 0), `date` (YYYY-MM-DD), 
   imported collection become tombstones; a collection or doc that is not in the backup at all stays) and keeps this device's `deviceId` and pending changes. Reset turns every
   synced record into an empty tombstone and every synced doc into `{ value: null, deletedAt }` (`get` then returns its
   default). Device-only names are listed in `LOCAL_KEYS`; add new `{ local: true }` names there (a test checks).
+- **3.1 Backup reminder** (`js/core/backup.js` rules, `backup-view.js` card + "Your data" in Settings, `files.js` share/download).
+  Local doc `core/backup`: `{ last, importedAt, snoozedAt, pending: { at, how }, retry, keepAsked }`. It belongs to the device: never
+  synced, left out by `exportAll`, ignored by `importAll` (`NOT_IN_BACKUP`), removed by `clearAll`.
+  - Reminder: last confirmed backup (or import) older than 14 days **and** a record changed since (`store.dataSpan()`: live records of
+    synced collections; settings and other docs do not count). Without either, 14 days after the first record. "Later" = 3 days.
+  - Shown above the start pages of the tabs only, decided when the page opens; never while a module says `busy()`.
+  - After the hand-over the export is `pending` and the app asks "Is the backup file saved?" until it is answered, also after a reload.
+    "Yes, saved" sets `last` to the moment of the **export**; "Not yet" offers it again; no answer = no backup.
+  - Phone/tablet: share menu if `canShare`, else download. Closed by the user (`AbortError`) = nothing happened. Refused by the
+    browser = download at once; in the iPhone Home Screen app "Download instead", where a download needs a tap of its own.
+  - `navigator.storage.persist()`: silently at the start once there is data; Firefox asks the user, so only after an export, once.
 - Records must be plain JSON (no Dates/functions). Keep collections modest (localStorage ~5 MB); a workout history of
   years fits easily.
 

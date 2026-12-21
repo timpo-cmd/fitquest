@@ -14,16 +14,16 @@ component, a new `<link>` in `index.html`)? Write it on BRETT.md; the owner make
 | `js/core/storage.js` | Rank Developer | only `LOCAL_KEYS` (e.g. drop `fq:d:gamification:progress`, add new `{ local: true }` names of **both** modules on request). Keep `'gamification'` in `MODULES` (old backups must still import) |
 | `css/tokens.css`, `css/components.css` | Rank Developer | only gamification leftovers (`--fq-gamification`, `.fq-toast--xp`) |
 | `README.md` | Rank Developer | replace the XP/levels text; the Onboarding Developer sends a short section via BRETT.md or writes `docs/profile.md` |
-| `tests/ranks.test.mjs` (new), `tests/rank-history.test.mjs`, `tests/progression.test.mjs`, `tests/muscles.test.mjs`, `tests/training.test.mjs`, `tests/gamification.test.mjs`, `tests/xp-integrity.test.mjs`, `tests/photo.test.mjs`, `tests/backup-sync.test.mjs` | Rank Developer | the last four import or name gamification code; delete/adapt with it |
+| `tests/ranks.test.mjs` (new), `tests/rank-history.test.mjs`, `tests/progression.test.mjs`, `tests/muscles.test.mjs`, `tests/rank-card.test.mjs`, `tests/training.test.mjs`, `tests/gamification.test.mjs`, `tests/xp-integrity.test.mjs`, `tests/photo.test.mjs`, `tests/backup-sync.test.mjs` | Rank Developer | the last four import or name gamification code; delete/adapt with it |
 | `docs/ranks.md` (new) | Rank Developer | tier list + standards |
 | `js/modules/profile/**` | Onboarding Developer | entry `profile.js` (id `profile`, route `profile`, `tab: false`, hooks `redirect` + `settings`), `logic.js`, `views.js`, `profile.css` (stubs) |
 | `js/modules/nutrition/**` | Onboarding Developer | goals from the profile (`profile.updated` → `nutrition.goals.updated` with `source: 'profile'`); replace the old goal calculator |
 | `tests/profile.test.mjs` (new), `tests/weight-trend.test.mjs`, `tests/nutrition.test.mjs`, `tests/meals.test.mjs`, `tests/app.test.mjs`, `tests/ui.test.mjs`, `tests/robustness.test.mjs`, `tests/analyze.test.mjs`, `tests/fixtures/**` | Onboarding Developer | `app.test.mjs` boots the app: adapt it when the first-start redirect lands |
 | `docs/profile.md` (new) | Onboarding Developer | onboarding flow + formulas |
 | `index.html`, `manifest.webmanifest`, `icons/*`, `serve.js`, `start.cmd`, `package.json`, `.gitignore` | Architect – frozen | changes via BRETT.md (later: Fix Developer) |
-| `js/app.js`, `js/core/contract.js`, `js/core/events.js`, `js/core/router.js`, `js/core/ui.js`, `js/core/sync.js`, `js/core/profile.js`, `js/core/exercises.js`, `js/core/chart.js` | Architect – frozen | contract changes by agreement on BRETT.md, `contract.js` + `docs/CONTRACT.md` together |
+| `js/app.js`, `js/core/contract.js`, `js/core/events.js`, `js/core/router.js`, `js/core/ui.js`, `js/core/sync.js`, `js/core/profile.js`, `js/core/exercises.js`, `js/core/chart.js`, `js/core/update.js`, `js/core/files.js`, `js/core/backup.js`, `js/core/backup-view.js` | Architect – frozen | contract changes by agreement on BRETT.md, `contract.js` + `docs/CONTRACT.md` together |
 | `css/base.css`, `docs/CONTRACT.md`, `docs/OWNERSHIP.md` | Architect – frozen | |
-| `tests/core.test.mjs`, `tests/profile-core.test.mjs`, `tests/shell-hooks.test.mjs`, `tests/integration.test.mjs`, `tests/fake-dom.mjs` | Architect – frozen | |
+| `tests/core.test.mjs`, `tests/profile-core.test.mjs`, `tests/shell-hooks.test.mjs`, `tests/backup-reminder.test.mjs`, `tests/integration.test.mjs`, `tests/fake-dom.mjs` | Architect – frozen | |
 
 After this phase the Fix Developer may edit any file to close integration gaps (coordinate on BRETT.md).
 
