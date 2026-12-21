@@ -1,0 +1,60 @@
+/* training module styles. Owner: Training Developer. Scope every rule under .screen--training or .training-* */
+.training-stack { display: flex; flex-direction: column; gap: var(--fq-s4); }
+.training-muted { color: var(--fq-text-muted); font-size: var(--fq-fs-sm); text-align: center; }
+.training-error { color: var(--fq-danger); font-size: var(--fq-fs-sm); }
+.training-error:empty { display: none; }
+.screen--training .fq-list-item__trail .fq-btn { min-height: var(--fq-tap); }
+.screen--training .fq-btn--sm { min-height: 36px; }
+
+/* plan editor */
+.training-ex-edit { border: 0; border-top: 1px solid var(--fq-border); margin: 0; padding: var(--fq-s3) 0 0; min-width: 0; display: grid; gap: var(--fq-s2); }
+.training-ex-edit__head { display: flex; align-items: flex-end; gap: var(--fq-s2); }
+.training-ex-edit__head .fq-field { flex: 1; }
+.training-grid-3 { --cols: 3; }
+
+/* workout */
+.training-rest {
+  position: sticky; top: calc(var(--fq-header-h) + var(--fq-safe-top) + var(--fq-s2)); z-index: 5;
+  display: flex; align-items: center; gap: var(--fq-s2); padding: var(--fq-s2) var(--fq-s3);
+  background: color-mix(in srgb, var(--fq-surface-2) 92%, transparent); backdrop-filter: blur(12px);
+  border: 1px solid color-mix(in srgb, var(--fq-accent) 45%, transparent); border-radius: var(--fq-r-md); box-shadow: var(--fq-shadow);
+}
+.training-rest[hidden] { display: none; }
+.training-rest__time { flex: 1; font-size: var(--fq-fs-xl); font-variant-numeric: tabular-nums; }
+/* set table: Set | Previous | weight | reps | ✓ – one line per set, done sets tinted */
+.training-ex .fq-card__head { margin-bottom: var(--fq-s2); }
+.training-set {
+  display: grid; grid-template-columns: 24px minmax(52px, .9fr) minmax(0, 1fr) minmax(0, 1fr) var(--fq-tap);
+  gap: var(--fq-s2); align-items: center; padding: var(--fq-s1) var(--fq-s1); margin: 0 calc(-1 * var(--fq-s1));
+  border-radius: var(--fq-r-md); transition: background var(--fq-dur-med) var(--fq-ease);
+}
+.training-set--head { font-size: var(--fq-fs-xs); color: var(--fq-text-faint); text-transform: uppercase; letter-spacing: .06em; font-weight: 600; padding-block: 0; }
+.training-set--head span:nth-child(n+3) { text-align: center; }
+.training-set__no { text-align: center; color: var(--fq-text-muted); font-weight: var(--fq-fw-bold); font-variant-numeric: tabular-nums; }
+.training-set__prev {
+  min-height: var(--fq-tap); padding: 0; border: 0; background: none; text-align: left;
+  display: flex; align-items: center; color: var(--fq-text-faint); font-size: var(--fq-fs-sm); font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+button.training-set__prev { color: var(--fq-text-muted); cursor: pointer; text-decoration: underline dotted color-mix(in srgb, currentColor 50%, transparent); text-underline-offset: 3px; }
+button.training-set__prev:hover { color: var(--fq-text); }
+.training-set .fq-input { text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; padding: 0 var(--fq-s1); border-radius: var(--fq-r-sm); }
+.training-set__ref { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: var(--fq-s1); }
+.training-set--done { background: color-mix(in srgb, var(--fq-success) 10%, transparent); }
+.training-set--done .fq-input { color: var(--fq-text); background: transparent; border-color: transparent; opacity: 1; }
+.training-check {
+  width: var(--fq-tap); height: var(--fq-tap); border-radius: var(--fq-r-sm); border: 1px solid var(--fq-border-strong);
+  background: var(--fq-surface-2); color: var(--fq-text-faint); font-weight: var(--fq-fw-bold); cursor: pointer;
+  transition: background var(--fq-dur-fast) var(--fq-ease), transform var(--fq-dur-fast) var(--fq-ease);
+}
+.training-check:active { transform: scale(.92); }
+.training-check[aria-pressed="true"] { background: var(--fq-success); color: var(--fq-on-neon); border-color: transparent; }
+
+/* progress chart (single series, so no legend) */
+.training-chart { width: 100%; height: auto; overflow: visible; touch-action: manipulation; }
+.training-chart__grid { stroke: var(--fq-border); stroke-width: 1; }
+.training-chart__axis { fill: var(--fq-text-muted); font-size: 10px; }
+.training-chart__line { fill: none; stroke: var(--fq-accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.training-chart__dot { fill: var(--fq-accent); stroke: var(--fq-surface); stroke-width: 2; }
+.training-chart__hit { fill: transparent; cursor: pointer; }
+.training-readout { font-weight: var(--fq-fw-bold); font-variant-numeric: tabular-nums; margin-bottom: var(--fq-s2); }
+.training-trail { display: inline-flex; align-items: center; gap: var(--fq-s2); }

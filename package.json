@@ -1,0 +1,11 @@
+{
+  "name": "fitquest",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Local-first fitness PWA (no build step, no dependencies)",
+  "scripts": {
+    "start": "node serve.js 8080",
+    "test": "node --test tests/"
+  }
+}

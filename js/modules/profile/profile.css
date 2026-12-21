@@ -1,0 +1,8 @@
+/* profile module styles. Owner: Onboarding Developer. Scope every rule under .screen--profile or .profile-*; accent token --fq-profile */
+.profile-errors { color: var(--fq-danger); font-size: var(--fq-fs-sm); }
+.profile-errors:empty { display: none; }
+.screen--profile [hidden] { display: none; }
+.screen--profile .fq-grid { align-items: end; }
+.profile-offer { display: grid; gap: var(--fq-s2); margin-top: var(--fq-s3); padding: var(--fq-s3); border: 1px solid var(--fq-profile); border-radius: var(--fq-r-sm); }
+/* every tab leads back here until the setup is saved, so the tab bar is not offered */
+.app:has(.profile-setup) .tabbar { display: none; }

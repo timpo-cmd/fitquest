@@ -1,0 +1,23 @@
+/* nutrition module styles. Owner: Nutrition Developer. Scope every rule under .screen--nutrition or .nutrition-* */
+.nutrition-summary { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--fq-s4); }
+.nutrition-bars { flex: 1; min-width: 160px; display: grid; gap: var(--fq-s3); }
+.nutrition-hint { margin-top: var(--fq-s3); }
+.nutrition-actions > .fq-btn { padding: 0 var(--fq-s2); }
+.nutrition-meal > .fq-card__head:last-child { margin-bottom: 0; }
+.nutrition-trail { display: inline-flex; align-items: center; gap: var(--fq-s1); white-space: nowrap; }
+.nutrition-food {
+  flex: 1; min-width: 0; min-height: var(--fq-tap); display: grid; text-align: left;
+  border: 0; padding: 0; background: transparent; cursor: pointer;
+}
+.nutrition-star { color: var(--fq-amber); }
+.nutrition-preview { font-weight: var(--fq-fw-bold); font-variant-numeric: tabular-nums; }
+.nutrition-video { width: 100%; max-height: 40vh; object-fit: cover; border-radius: var(--fq-r-md); background: var(--fq-surface-3); }
+.nutrition-video[hidden] { display: none; }
+.nutrition-actions { flex-wrap: wrap; }
+.nutrition-actions > .fq-btn { flex: 1 1 7rem; } /* two rows on narrow phones */
+.nutrition-photo [hidden] { display: none; }
+.nutrition-file { min-width: 0; padding-block: var(--fq-s2); }
+.nutrition-item { align-items: flex-start; }
+.nutrition-item .fq-list-item__title { white-space: normal; overflow-wrap: anywhere; }
+.nutrition-item .fq-list-item__main { min-width: 0; grid-template-columns: minmax(0, 1fr); display: grid; gap: var(--fq-s2); justify-items: start; }
+.nutrition-unsure { color: var(--fq-amber); }

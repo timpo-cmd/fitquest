@@ -1,0 +1,10 @@
+# local secrets (ANTHROPIC_API_KEY for photo analysis) – never commit
+.env
+.env.*
+node_modules/
+
+# old browser test profiles, logs, OS files
+_verify_tmp/
+*.log
+Thumbs.db
+.DS_Store

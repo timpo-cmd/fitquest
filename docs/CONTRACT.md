@@ -1,0 +1,165 @@
+# FitQuest contract (v2: profile + ranks added; the gamification events are removed)
+
+Source of truth in code: `js/core/contract.js` (events), `js/core/storage.js` (storage) and `js/core/profile.js`
+(shared profile + bodyweight log).
+`npm test` fails if an event or field in `contract.js` is missing here. **Changing the contract:** propose on
+BRETT.md, the Architect (or, after the Architect is done, the agreeing roles together) edits `contract.js` and this file
+in the same change; bump `CONTRACT_VERSION` when a field is renamed/removed or changes type. Adding an **optional**
+field is backwards compatible.
+
+## 1. Module interface
+
+Each module is one default export in `js/modules/<id>/<id>.js`, registered in `js/app.js`:
+
+```js
+export default {
+  id: 'training',          // = storage namespace
+  route: 'training',       // URL #/training/...
+  title: 'Training',       // tab label
+  icon: '<svg …>',         // static trusted SVG for the tab
+  init(ctx) {},            // once at boot, before the first screen. Subscribe to events here. Don't navigate.
+  mount(root, ctx) {},     // render into root (<section class="screen screen--<id>">); ctx.params = sub-route parts
+  unmount() {},            // optional: stop timers/listeners of the screen
+  // optional shell hooks:
+  tab: false,              // route without a tab in the tab bar (default: tab shown)
+  redirect({ route, params }, ctx) {}, // before every screen: return 'path' to send the user elsewhere
+                           //   (e.g. onboarding 'profile/setup'), null to let it through; max 3 hops
+  settings(ctx, { close }) {}, // Node | null shown at the top of the Settings sheet (module order); close() closes it
+};
+```
+
+| Module | id | route | accent token |
+|---|---|---|---|
+| Nutrition | `nutrition` | `#/nutrition` (default) | `--fq-nutrition` (lime) |
+| Training | `training` | `#/training/<…params>` | `--fq-training` (cyan) |
+| Ranks | `ranks` | `#/progress` | `--fq-ranks` (amber) |
+| Profile | `profile` | `#/profile/<…params>` (no tab; onboarding e.g. `#/profile/setup`) | `--fq-profile` (violet) |
+
+The storage namespace `gamification` of the removed module stays valid only so that old backups still import.
+
+### `ctx` (what a module gets)
+
+| Key | What |
+|---|---|
+| `ctx.bus` | `on(type\|'*', fn) → off`, `once`, `emit(type, payload)`, `history(type?)` |
+| `ctx.db` | storage **scoped to the own module**: `collection(name, {local?})`, `doc(name, {local?})`, `migrate({ [version]: fn })` |
+| `ctx.ui` | shared components (`js/core/ui.js`): `h, clear, screenHead, card, button, progressBar, ring, stat, list, listItem, chip, segmented, field, input, numberInput, emptyState, toast, sheet, confirmDialog, placeholder, todayKey, addDays, fmt, fmtDuration, motionAllowed` |
+| `ctx.contract` | `EVENTS, validateEvent, MEAL_GROUPS, MACROS, PR_KINDS, SEXES, ACTIVITY_LEVELS, BODY_GOALS, CONTRACT_VERSION` |
+| `ctx.profile` | shared profile (see 3a). Every module: `get(), isComplete(), ageOn(date?), bodyweightLog(), latestBodyweight(), bodyweightOn(date)` (frozen, read-only). The **profile** module additionally gets `save(patch)`, `logBodyweight(kg, { date?, source? })`, `removeBodyweight(date)` |
+| `ctx.navigate(path)` | e.g. `ctx.navigate('training/workout/w-1')` |
+| `ctx.settings` | `get() → { units: 'kg'\|'lb', reducedMotion: 'system'\|'on'\|'off' }`, `motionAllowed() → bool` |
+| `ctx.slots` | `fx` (full-screen overlay, pointer-events none; **ranks only**, e.g. a short rank-up highlight). The header HUD slot is gone. |
+| `ctx.params` | only in `mount`: route parts after the module route |
+
+Rules: modules never import each other's files and never read another module's storage. All cross-module
+communication is via events below. Units: weights are always **kg** in storage and events; convert only for display.
+Dates (`date`) are the **local** calendar day `YYYY-MM-DD` (use `ui.todayKey()`); timestamps (`ts`) are epoch ms.
+
+## 2. Events
+
+Envelope delivered to listeners: `{ id, type, v (contract version), ts, source, payload }`.
+`bus.emit` validates the payload and **throws** on a violation (unknown type, missing/mistyped required field), so
+contract bugs show up at once. Extra fields are allowed. A listener that throws is logged and does not affect others.
+The last 500 envelopes are kept in `core/eventLog` (local, not synced) → `bus.history()`.
+
+Types: `string`, `number` (finite), `int` (integer ≥ 0), `date` (YYYY-MM-DD), `ts` (epoch ms), `bool`, `array`,
+`enum:a|b`. `?` = optional.
+
+### app (emitted by the shell)
+| Event | Payload | When |
+|---|---|---|
+| `app.ready` | `version: string` | once after all modules' `init` |
+| `app.route.changed` | `route: string`, `params?: array` | after each screen mount |
+| `app.settings.changed` | `reducedMotion: bool` (effective value), `units: enum:kg\|lb` | user changed settings |
+
+### nutrition (emitted by Nutrition)
+| Event | Payload | When |
+|---|---|---|
+| `nutrition.goals.updated` | `calories, protein, carbs, fat: number` (kcal / g), `source?: enum:manual\|profile` (`profile` = computed from the profile) | goals saved |
+| `nutrition.meal.logged` | `entryId: string`, `date: date`, `mealGroup: enum:breakfast\|lunch\|dinner\|snack`, `name: string`, `calories, protein, carbs, fat: number` (totals of this entry), `foodId?: string`, `servings?: number`, `viaQuickAdd?: bool`, `viaPhoto?: bool` (confirmed photo result; small XP bonus) | each food entry added |
+| `nutrition.meal.removed` | `entryId: string`, `date: date` | entry deleted |
+| `nutrition.goal.reached` | `date: date`, `macro: enum:calories\|protein\|carbs\|fat`, `value: number`, `goal: number` | first time on a day a macro reaches its goal (once per day+macro) |
+| `nutrition.day.closed` | `date: date`, `calories, protein, carbs, fat: number`, `goalsMet: array` (macro names) | optional: first app start on a later day, summary of the previous logged day |
+
+### profile (emitted by `js/core/profile.js` when the profile module writes)
+| Event | Payload | When |
+|---|---|---|
+| `profile.updated` | `sex: enum:female\|male`, `heightCm: number`, `activity: enum:sedentary\|light\|moderate\|active\|athlete`, `goal: enum:cut\|maintain\|bulk`, `weeklyPaceKg: number` (kg/week, ≥ 0, direction from `goal`), `age?: int` (today), `birthDate?: date`, `weightKg?: number` (latest bodyweight), `name?: string` | after every profile save or bodyweight change, **only once all required fields are present** (partial onboarding saves are silent) |
+| `profile.bodyweight.logged` | `entryId: string` (`bw-<date>`), `date: date`, `weightKg: number`, `source?: string` (`onboarding`, `manual`, `legacy`, …) | bodyweight logged (same day again = replaced, same `entryId`) |
+| `profile.bodyweight.removed` | `entryId: string`, `date: date` | bodyweight entry deleted |
+
+### training (emitted by Training)
+| Event | Payload | When |
+|---|---|---|
+| `training.plan.saved` | `planId: string`, `name: string`, `dayCount: int` | plan created/edited |
+| `training.workout.started` | `workoutId: string`, `planId?: string`, `dayId?: string`, `startedAt: ts` | workout mode starts |
+| `training.set.logged` | `workoutId, exerciseId, exerciseName: string`, `setIndex: int` (0-based), `reps: int`, `weightKg: number` | a set is checked off |
+| `training.set.unlogged` | `workoutId, exerciseId: string`, `setIndex: int`, `revokedPrKinds?: array` (PR kinds no remaining set of this exercise reaches, e.g. a volume PR that needed this set) | a checked set is unchecked again (also sent when one set of a finished workout is deleted; Ranks drops the set) |
+| `training.workout.finished` | `workoutId: string`, `planId?, dayId?: string`, `startedAt, finishedAt: ts`, `durationSec, exerciseCount, setCount: int`, `volumeKg: number` (Σ reps×kg) | workout finished (not on discard) |
+| `training.workout.discarded` | `workoutId: string` | running workout discarded: all its sets and PRs never happened |
+| `training.workout.deleted` | `workoutId: string` | finished workout deleted from history |
+| `training.pr.set` | `exerciseId, exerciseName: string`, `kind: enum:weight\|reps\|e1rm\|volume`, `value: number`, `previous?: number`, `unit: enum:kg\|reps`, `workoutId: string`, `setIndex?: int` (set that made the record) | new personal record; emit during the workout (right after the set) so effects show at once. First-ever set of an exercise is **not** a PR (no `previous`). |
+
+### ranks (emitted by Ranks)
+| Event | Payload | When |
+|---|---|---|
+| `ranks.tier.changed` | `exerciseId, exerciseName: string`, `tier: string` (tier id, e.g. `unranked`, `bronze` …; the Rank Developer documents the list), `previousTier?: string`, `up: bool` | an exercise's rank tier changes (also down, e.g. after a set is unlogged or bodyweight rises) |
+
+## 3. Storage
+
+- Backend: `localStorage`, all keys prefixed `fq:`. Layer: `js/core/storage.js` (`createStore`), tests in `tests/`.
+- Keys: `fq:meta` (schemaVersion, deviceId, per-module versions, outbox seq), `fq:c:<module>:<name>` (collections),
+  `fq:d:<module>:<name>` (docs), `fq:outbox` (pending sync changes).
+- **Collection** = map of records. `put(obj)` adds/keeps `id` (UUID if missing), `createdAt`, `updatedAt`, `rev`
+  (+1 per write), `deletedAt: null`. `remove(id)` writes a **tombstone** (`deletedAt`), never hard-deletes.
+  `get(id)`, `all({includeDeleted})` (sorted by createdAt), `where(fn)`, `purge(olderThanMs)` (sync only).
+- **Doc** = one value (settings, goals, totals): `get(default)`, `set(v)`, `update(fn, default)`, `meta()`.
+- `{ local: true }` = device-only data, never goes to the outbox (e.g. UI state, running rest timer, event log).
+- **Versioning:** `fq:meta.schemaVersion` (core, `SCHEMA_VERSION`) + per-module version. A module changes its data
+  shape with `ctx.db.migrate({ 2: (store) => {...}, 3: ... })` in `init`; each step runs once, in order.
+- Backup: settings sheet → export/import JSON (`store.exportAll/importAll`), "Reset all data" (`clearAll`). Both go
+  through the outbox. Import queues a `put` / `delete` for every record or doc that differs (records missing from an
+  imported collection become tombstones) and keeps this device's `deviceId` and pending changes. Reset turns every
+  synced record into an empty tombstone and every synced doc into `{ value: null, deletedAt }` (`get` then returns its
+  default). Device-only names are listed in `LOCAL_KEYS`; add new `{ local: true }` names there (a test checks).
+- Records must be plain JSON (no Dates/functions). Keep collections modest (localStorage ~5 MB); a workout history of
+  years fits easily.
+
+### 3a. Shared profile (`js/core/profile.js`, namespace `profile`, synced)
+| Name | Kind | Content |
+|---|---|---|
+| `profile` | doc | `{ name?, sex, birthDate? \| age? + ageAsOf?, heightCm, activity, goal, weeklyPaceKg, completedAt? }` – `sex: female\|male`, `birthDate` YYYY-MM-DD (age 13–100) **or** `age` (int, 13–100; `ageAsOf` = day it was given, so it ages), `heightCm` 100–250, `activity: sedentary\|light\|moderate\|active\|athlete`, `goal: cut\|maintain\|bulk`, `weeklyPaceKg` 0–1.5, `completedAt` (ts) set by onboarding when finished |
+| `bodyweight` | collection | `{ id: 'bw-<date>', date, weightKg (25–350), source? }` – one entry per local day; **current bodyweight = latest entry** (not stored in the profile doc) |
+
+`isComplete()` = all required fields valid + `completedAt` + at least one bodyweight entry. `save(patch)` merges (`null`
+deletes a field; giving `birthDate` drops `age`), throws on invalid values and writes nothing then. `bodyweightOn(date)`
+= latest entry on or before `date` (earliest entry if none before). Migration `profile` v2 copies the old device-only
+nutrition calculator doc (`fq:d:nutrition:profile`, `lose/gain` → `cut/bulk`) once, without `completedAt`. The
+names `profile` and `bodyweight` in the `profile` namespace are reserved for `js/core/profile.js`.
+
+### Suggested collections (owners may refine; document changes in their handover)
+| Namespace | Name | Kind | Content |
+|---|---|---|---|
+| nutrition | `goals` | doc | `{ calories, protein, carbs, fat }` |
+| nutrition | `entries` | collection | `{ date, mealGroup, name, calories, protein, carbs, fat, foodId?, servings }` |
+| nutrition | `foods` | collection | favorites / recent foods `{ name, per: {calories,…}, favorite, lastUsedAt }` |
+| training | `plans` | collection | `{ name, days: [{ id, name, exercises: [{ exerciseId, name, sets, reps, restSec }] }] }` |
+| training | `workouts` | collection | `{ planId, dayId, startedAt, finishedAt, sets: [{ exerciseId, setIndex, reps, weightKg }] }` |
+| training | `records` | collection | `{ id: exerciseId, bestWeightKg, bestE1rm, bestReps, … }` |
+| training | `activeWorkout` | doc, local | in-progress workout + rest timer end |
+| ranks | (Rank Developer) | | e.g. per-exercise best e1RM + announced tiers; document in handover |
+
+## 4. Sync (later)
+
+Not active. `js/core/sync.js` defines the adapter seam (`push({deviceId, changes})`, `pull({deviceId, cursor})`).
+The outbox is compacted (latest change per record) and carries `seq`, `ts`, `deviceId`. Merge rule planned:
+last-write-wins per record on `updatedAt`, tombstones win over older puts. No module code changes are needed.
+
+## 5. Design & security rules
+
+- Colors, spacing, radii, motion only via tokens in `css/tokens.css`; module CSS scoped under `.screen--<id>` or `.<id>-*`.
+- Animations use `--fq-dur-*` (they become 0 under reduced motion); JS effects check `ctx.settings.motionAllowed()`.
+- CSP (`index.html`) allows only same-origin scripts/styles: no inline `<script>`, no `style="…"` attributes, no CDNs,
+  no network calls (only exception, approved by the user for Nutrition:
+  `connect-src` allows `world.openfoodfacts.org` and `search.openfoodfacts.org`). Set dynamic CSS with `el.style.setProperty(...)`.
+- User text only via `textContent` / `ui.h()` children — never `innerHTML` with user data.

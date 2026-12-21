@@ -1,0 +1,40 @@
+// Ranks module (#/progress): strength rank per logged exercise. Owner: Rank Developer.
+// Gets: ctx.profile (read-only), training.* events (incl. the boot-time history backfill of training),
+// profile.updated / profile.bodyweight.* events; emits ranks.tier.changed (docs/CONTRACT.md, tiers in docs/ranks.md).
+// Storage: ctx.db = namespace "ranks" (device-only, derived; see service.js). Rank-up highlight in ctx.slots.fx.
+import { createRanks } from './service.js';
+import { renderProgress, showRankUp, showStronger } from './views.js';
+
+const ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.4 6.8 19.1l1-5.8L3.5 9.2l5.9-.9L12 3Z"/></svg>';
+
+let svc = null;
+let offScreen = [];
+
+export default {
+  id: 'ranks',
+  route: 'progress',
+  title: 'Ranks',
+  icon: ICON,
+
+  init(ctx) {
+    svc?.stop();
+    svc = createRanks({ db: ctx.db, bus: ctx.bus, profile: ctx.profile });
+    svc.onChange((change) => { if (change.live && change.up) showRankUp(ctx, change); });
+    svc.onStronger((gain) => showStronger(ctx, gain));
+    // after training's boot catch-up (also on app.ready, registered earlier): announce what changed silently
+    ctx.bus.on('app.ready', () => svc.refresh());
+  },
+
+  mount(root, ctx) {
+    this.unmount();
+    const draw = () => { ctx.ui.clear(root); renderProgress(root, ctx, svc.view()); };
+    draw();
+    offScreen = ['ranks.tier.changed', 'app.settings.changed', 'profile.updated', 'training.set.logged', 'training.set.unlogged',
+      'training.workout.deleted', 'training.workout.discarded'].map((type) => ctx.bus.on(type, draw));
+  },
+
+  unmount() {
+    offScreen.forEach((off) => off());
+    offScreen = [];
+  },
+};

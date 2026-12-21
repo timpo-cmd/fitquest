@@ -1,0 +1,81 @@
+/* FitQuest base + app layout. Owner: Architect. */
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  background: var(--fq-bg);
+  color: var(--fq-text);
+  font: 400 var(--fq-fs-md)/1.45 var(--fq-font);
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior-y: none;
+}
+h1, h2, h3, h4 { margin: 0; line-height: 1.2; }
+h1 { font-size: var(--fq-fs-xl); font-weight: 800; letter-spacing: -.025em; }
+h2 { font-size: var(--fq-fs-lg); }
+h3 { font-size: var(--fq-fs-md); }
+p { margin: 0; }
+a { color: var(--fq-accent); }
+img, svg { display: block; }
+button, input, select, textarea { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--fq-accent); outline-offset: 2px; border-radius: var(--fq-r-sm); }
+.visually-hidden { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* ---- app frame ---- */
+.app { min-height: 100%; display: flex; flex-direction: column; max-width: var(--fq-max-w); margin: 0 auto; }
+
+.app-header {
+  position: sticky; top: 0; z-index: var(--fq-z-header);
+  display: flex; align-items: center; justify-content: space-between; gap: var(--fq-s3);
+  height: calc(var(--fq-header-h) + var(--fq-safe-top)); padding: var(--fq-safe-top) var(--fq-s4) 0;
+  background: color-mix(in srgb, var(--fq-bg) 92%, transparent);
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--fq-border);
+}
+.brand { display: flex; align-items: center; gap: var(--fq-s2); text-decoration: none; color: var(--fq-text); font-size: var(--fq-fs-lg); font-weight: 800; letter-spacing: -.01em; }
+.brand b { color: var(--fq-accent); }
+
+.app-main {
+  flex: 1; outline: none;
+  padding: var(--fq-s4) var(--fq-s4) calc(var(--fq-tabbar-h) + var(--fq-safe-bottom) + var(--fq-s6));
+}
+.boot-msg { color: var(--fq-text-muted); text-align: center; padding: var(--fq-s8) 0; }
+
+/* each screen root gets .screen + .screen--<moduleId>, which sets the accent */
+.screen { display: flex; flex-direction: column; gap: var(--fq-s4); animation: fq-screen-in var(--fq-dur-med) var(--fq-ease); }
+.screen--nutrition { --fq-accent: var(--fq-nutrition); }
+.screen--training { --fq-accent: var(--fq-training); }
+.screen--ranks { --fq-accent: var(--fq-ranks); }
+.screen--profile { --fq-accent: var(--fq-profile); }
+@keyframes fq-screen-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+
+/* ---- bottom tab bar ---- */
+.tabbar {
+  position: fixed; bottom: 0; left: 50%; transform: translateX(-50%); z-index: var(--fq-z-tabbar);
+  width: 100%; max-width: var(--fq-max-w);
+  display: grid; grid-auto-flow: column; grid-auto-columns: 1fr;
+  height: calc(var(--fq-tabbar-h) + var(--fq-safe-bottom)); padding-bottom: var(--fq-safe-bottom);
+  background: color-mix(in srgb, var(--fq-bg) 94%, transparent);
+  backdrop-filter: blur(14px);
+  border-top: 1px solid var(--fq-border);
+}
+.tab {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  min-height: var(--fq-tap); text-decoration: none; color: var(--fq-text-faint); font-size: var(--fq-fs-xs);
+  transition: color var(--fq-dur-fast) var(--fq-ease);
+}
+.tab svg { width: 24px; height: 24px; box-sizing: content-box; padding: 4px 18px; border-radius: var(--fq-r-pill); transition: background var(--fq-dur-fast) var(--fq-ease); }
+.tab[aria-current="page"] { font-weight: 600; }
+.tab[aria-current="page"] svg { background: var(--fq-surface-3); }
+.tab[aria-current="page"] { color: var(--fq-text); }
+.tab--nutrition { --tab-accent: var(--fq-nutrition); }
+.tab--training { --tab-accent: var(--fq-training); }
+.tab--ranks { --tab-accent: var(--fq-ranks); }
+
+/* ---- overlay layers ---- */
+.fx-layer { position: fixed; inset: 0; pointer-events: none; z-index: var(--fq-z-fx); overflow: hidden; }
+.toast-stack {
+  position: fixed; left: 50%; transform: translateX(-50%); z-index: var(--fq-z-toast);
+  bottom: calc(var(--fq-tabbar-h) + var(--fq-safe-bottom) + var(--fq-s3));
+  width: min(92vw, calc(var(--fq-max-w) - 32px)); display: flex; flex-direction: column; gap: var(--fq-s2); pointer-events: none;
+}
+.sheet-root { position: relative; z-index: var(--fq-z-sheet); }

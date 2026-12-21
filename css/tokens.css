@@ -1,0 +1,109 @@
+/* FitQuest design tokens – dark graphite, one strong accent. Owner: Architect.
+   Modules use ONLY these variables (no hard-coded colors), so the theme stays consistent. */
+:root {
+  /* surfaces */
+  --fq-bg: #0c0d0f;
+  --fq-surface: #16171a;
+  --fq-surface-2: #1f2024;
+  --fq-surface-3: #2a2c31;
+  --fq-border: rgba(255, 255, 255, .06);
+  --fq-border-strong: rgba(255, 255, 255, .12);
+
+  /* text */
+  --fq-text: #f4f4f5;
+  --fq-text-muted: #a1a1aa;
+  --fq-text-faint: #85858f;
+  --fq-on-neon: #111114; /* text on accent-filled surfaces */
+
+  /* palette (muted, no neon) */
+  --fq-orange: #ff7a3d;
+  --fq-blue: #5b9dff;
+  --fq-green: #3ecf8e;
+  --fq-purple: #b38cff;
+  --fq-yellow: #f2c94c;
+  --fq-red: #ff5c5c;
+  /* legacy names, kept so module CSS keeps working */
+  --fq-cyan: var(--fq-blue);
+  --fq-magenta: var(--fq-purple);
+  --fq-lime: var(--fq-green);
+  --fq-violet: var(--fq-purple);
+  --fq-amber: var(--fq-yellow);
+
+  /* semantic */
+  --fq-accent: var(--fq-orange);
+  --fq-success: var(--fq-green);
+  --fq-warning: var(--fq-yellow);
+  --fq-danger: var(--fq-red);
+
+  /* module accents (each screen sets --fq-accent to its own) */
+  --fq-nutrition: var(--fq-orange);
+  --fq-training: var(--fq-orange);
+  --fq-ranks: var(--fq-orange);
+  --fq-profile: var(--fq-orange);
+
+  /* strength rank tiers (ranks module, docs/ranks.md) */
+  --fq-tier-unranked: var(--fq-text-faint);
+  --fq-tier-bronze: #d08a4e;
+  --fq-tier-silver: #c0c6d4;
+  --fq-tier-gold: #f2c94c;
+  --fq-tier-platinum: #7fd6c4;
+  --fq-tier-diamond: #6fa8ff;
+  --fq-tier-master: #b38cff;
+  --fq-tier-grandmaster: #ff5c5c;
+
+  /* macro colors (nutrition) */
+  --fq-macro-calories: var(--fq-orange);
+  --fq-macro-protein: var(--fq-blue);
+  --fq-macro-carbs: var(--fq-yellow);
+  --fq-macro-fat: var(--fq-purple);
+
+  --fq-shadow: 0 1px 2px rgba(0, 0, 0, .3);
+
+  /* type */
+  --fq-font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --fq-font-mono: ui-monospace, "Cascadia Code", "SF Mono", Consolas, monospace;
+  --fq-fs-xs: .75rem;
+  --fq-fs-sm: .875rem;
+  --fq-fs-md: 1rem;
+  --fq-fs-lg: 1.25rem;
+  --fq-fs-xl: 1.875rem;
+  --fq-fs-2xl: 2.75rem;
+  --fq-fw-bold: 700;
+
+  /* spacing (4px grid) */
+  --fq-s1: 4px;  --fq-s2: 8px;  --fq-s3: 12px; --fq-s4: 16px;
+  --fq-s5: 20px; --fq-s6: 24px; --fq-s8: 32px;
+
+  /* radii */
+  --fq-r-sm: 8px; --fq-r-md: 12px; --fq-r-lg: 16px; --fq-r-pill: 999px;
+
+  /* layout */
+  --fq-header-h: 56px;
+  --fq-tabbar-h: 64px;
+  --fq-max-w: 560px;
+  --fq-tap: 44px; /* minimum touch target */
+  --fq-safe-top: env(safe-area-inset-top, 0px);
+  --fq-safe-bottom: env(safe-area-inset-bottom, 0px);
+
+  /* motion (all animations must use these; they collapse to 0 under reduced motion) */
+  --fq-dur-fast: 120ms;
+  --fq-dur-med: 240ms;
+  --fq-dur-slow: 600ms;
+  --fq-ease: cubic-bezier(.2, .8, .2, 1);
+  --fq-ease-bounce: cubic-bezier(.34, 1.56, .64, 1);
+
+  /* z-index scale */
+  --fq-z-header: 10; --fq-z-tabbar: 10; --fq-z-sheet: 40; --fq-z-toast: 50; --fq-z-fx: 60;
+}
+
+/* focus ring follows the local accent (name kept from the old glow tokens) */
+:root, .screen, .fq-sheet {
+  --fq-glow-sm: 0 0 0 3px color-mix(in srgb, var(--fq-accent) 28%, transparent);
+  --fq-glow-md: 0 0 0 3px color-mix(in srgb, var(--fq-accent) 28%, transparent);
+}
+
+/* reduced motion: system setting OR in-app setting (html[data-reduced-motion="true"]) */
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-reduced-motion="false"]) { --fq-dur-fast: 0ms; --fq-dur-med: 0ms; --fq-dur-slow: 0ms; }
+}
+:root[data-reduced-motion="true"] { --fq-dur-fast: 0ms; --fq-dur-med: 0ms; --fq-dur-slow: 0ms; }
