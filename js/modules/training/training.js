@@ -12,19 +12,9 @@ import { renderSummary } from './summary.js';
 
 const ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 7v10M18 7v10M3 9v6M21 9v6M6 12h12"/></svg>';
 
-const FILES = ['logic.js', 'service.js', 'format.js', 'plans.js', 'picker.js', 'workout.js', 'review.js', 'suggest.js', 'summary.js'];
 let svc = null;
 let stopView = null; // timers of the workout view
 let offSettings = null;
-
-/** The service worker does not precache these files and does not control the very first load,
- *  so request them once more as soon as it does: the app then works offline after one visit. */
-function warmOfflineCache() {
-  const sw = globalThis.navigator?.serviceWorker;
-  if (!sw) return;
-  const warm = () => FILES.forEach((file) => fetch(new URL(file, import.meta.url)).catch(() => {}));
-  if (!sw.controller) sw.addEventListener('controllerchange', warm, { once: true });
-}
 
 export default {
   id: 'training',
@@ -38,7 +28,6 @@ export default {
     ctx.bus.on('app.ready', () => {
       try { svc.reconcile(); } catch (err) { console.error('[training] history catch-up failed', err); }
     });
-    warmOfflineCache();
   },
 
   /** Old browser entries can point to a workout that is finished or deleted by now: replace them, so "back" never ends there. */

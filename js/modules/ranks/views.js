@@ -2,7 +2,8 @@
 // Emblems are static SVG built only from the tier index (never from user data), coloured by --fq-tier-<id>.
 import { TIERS, tierLabel, previewSet, weightForRatio } from './logic.js';
 import { muscleRanks } from './muscles.js';
-import { MUSCLE_ART } from './muscle-art.js';
+import { MIN_LIFTS, MIN_MUSCLES, muscleBalance, suggestExercises } from './balance.js';
+import { figure, loadFigure } from './figure.js';
 
 const LB_PER_KG = 2.2046226218;
 
@@ -226,11 +227,38 @@ function trySlider(ctx, e) {
 }
 
 /** The muscle figure with every measured muscle group in the colour of its tier. Only fixed tier ids go into the markup. */
-function muscleSvg(byId, sex) {
-  return (sex === 'female' ? MUSCLE_ART.female : MUSCLE_ART.male).replace(/class="mm-muscle" data-muscle="([a-z]+)"/g, (all, id) => {
+function paint(svg, byId) {
+  return svg.replace(/class="mm-muscle" data-muscle="([a-z]+)"/g, (all, id) => {
     const tier = byId[id]?.tier;
     return tier && TIERS.some((t) => t.id === tier) ? `class="mm-muscle ranks-tier--${tier} is-ranked" data-muscle="${id}"` : all;
   });
+}
+
+/** Box of the figure, always the same size: a placeholder while the artwork loads, or a hint with "Try again" if it does not come. */
+function muscleFigure(ui, byId, sex, label) {
+  const box = ui.h('div', { class: 'ranks-muscles__figure' });
+  const show = (svg) => {
+    box.className = 'ranks-muscles__figure';
+    box.removeAttribute('aria-busy');
+    box.setAttribute('role', 'img');
+    box.setAttribute('aria-label', label);
+    box.innerHTML = paint(svg, byId); // static artwork + fixed tier ids
+  };
+  const load = () => {
+    ui.clear(box);
+    box.className = 'ranks-muscles__figure is-loading';
+    box.setAttribute('aria-busy', 'true');
+    // every box belongs to one sex: a late answer for the other figure only reaches its own, removed box
+    return loadFigure(sex).then(show, () => {
+      ui.clear(box);
+      box.className = 'ranks-muscles__figure is-failed';
+      box.removeAttribute('aria-busy');
+      box.append(ui.h('p', { role: 'status' }, 'The figure could not be loaded. The list below is complete.'),
+        ui.button({ label: 'Try again', size: 'sm', onClick: load }));
+    });
+  };
+  if (figure(sex)) show(figure(sex)); else load();
+  return box;
 }
 
 function muscleCard(ctx, view) {
@@ -238,14 +266,35 @@ function muscleCard(ctx, view) {
   const muscles = muscleRanks(view.exercises);
   if (!muscles.some((m) => m.tier)) return null;
   const byId = Object.fromEntries(muscles.map((m) => [m.id, m]));
+  const sex = view.sex === 'female' ? 'female' : 'male';
   const summary = muscles.map((m) => `${m.label} ${m.tier ? tierLabel(m.tier) : 'not ranked yet'}`).join(', ');
   return ui.card({ class: 'ranks-muscles', title: 'Muscle map', subtitle: 'Each muscle shows the best rank of the lifts that train it' },
-    ui.h('div', { class: 'ranks-muscles__figure', role: 'img', 'aria-label': `Muscle map (${view.sex === 'female' ? 'female' : 'male'} figure): ${summary}`, html: muscleSvg(byId, view.sex) }),
+    muscleFigure(ui, byId, sex, `Muscle map (${sex} figure): ${summary}`),
     ui.h('div', { class: 'ranks-muscles__views', 'aria-hidden': 'true' }, ui.h('span', {}, 'Front'), ui.h('span', {}, 'Back')),
     ui.h('ul', { class: 'ranks-muscles__legend' }, muscles.map((m) => ui.h('li', { class: m.tier ? `ranks-tier--${m.tier}` : 'is-none' },
       ui.h('span', { class: 'ranks-muscles__dot', 'aria-hidden': 'true' }),
       ui.h('span', { class: 'ranks-muscles__name' }, m.label),
       ui.h('span', { class: 'ranks-muscles__tier' }, m.tier ? tierLabel(m.tier) : '–')))));
+}
+
+/** Muscle groups clearly behind the others with exercises for them. Information only, no score and no reward. */
+function balanceCard(ctx, exercises) {
+  const { ui } = ctx;
+  const { enough, lagging, missing } = muscleBalance(exercises);
+  const suggestion = (s) => {
+    const text = [ui.h('span', {}, s.name), s.ranked ? ui.chip('Rank', { accent: true }) : null];
+    return ui.h('li', {}, s.exerciseId
+      ? ui.h('a', { class: 'ranks-balance__ex', href: detailHref(s.exerciseId) }, text, ui.h('span', { 'aria-hidden': 'true' }, '›'))
+      : ui.h('span', { class: 'ranks-balance__ex' }, text));
+  };
+  const note = !enough ? `Shown once at least ${MIN_MUSCLES} muscle groups have a rank, from ${MIN_LIFTS} different ranked lifts.`
+    : lagging.length ? null : 'No muscle group is clearly behind the others.';
+  return ui.card({ class: 'ranks-balance', title: 'Muscle balance', subtitle: 'Each muscle compared with your others' },
+    note ? ui.h('p', { class: 'ranks-note' }, note) : null,
+    lagging.map((m) => ui.h('div', { class: ['ranks-balance__item', `ranks-tier--${m.tier}`] },
+      ui.h('p', { class: 'ranks-balance__text' }, ui.h('strong', {}, `${m.label}: ${tierLabel(m.tier)}`), `, your typical rank: ${tierLabel(m.typicalTier)}`),
+      ui.h('ul', { class: 'ranks-balance__list', 'aria-label': `Exercises for ${m.label}` }, suggestExercises(m.id, exercises).map(suggestion)))),
+    missing.length ? ui.h('p', { class: 'ranks-balance__missing' }, ui.h('strong', {}, 'Not measured yet: '), missing.map((m) => m.label).join(', ')) : null);
 }
 
 /** Renders #/progress into root from a computeRanks() view. */
@@ -268,7 +317,7 @@ export function renderProgress(root, ctx, view) {
   } else if (view.overall) {
     stack.append(overallCard(ctx, view.overall));
     const map = muscleCard(ctx, view);
-    if (map) stack.append(map);
+    if (map) stack.append(map, balanceCard(ctx, view.exercises));
   }
   const history = timelineCard(ctx, view.timeline);
   if (history) stack.append(history);

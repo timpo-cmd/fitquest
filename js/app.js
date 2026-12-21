@@ -4,6 +4,7 @@ import { createStore } from './core/storage.js';
 import { createBus } from './core/events.js';
 import { createRouter } from './core/router.js';
 import { createSync } from './core/sync.js';
+import { watchUpdates } from './core/update.js';
 import * as ui from './core/ui.js';
 import * as contract from './core/contract.js';
 import { createProfile, readonlyProfile } from './core/profile.js';
@@ -188,7 +189,7 @@ bus.emit('app.ready', { version: APP_VERSION });
 router.start();
 
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
-  navigator.serviceWorker.register('./sw.js').catch((e) => console.warn('[app] service worker not registered', e));
+  watchUpdates({ container: navigator.serviceWorker });
 }
 
 // Debug handle for the integration tester (read/emit from DevTools). Not an API for modules.

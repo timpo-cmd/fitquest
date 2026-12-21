@@ -9,6 +9,7 @@ import { normalizeName } from '../js/core/exercises.js';
 import { matchStandard, thresholdsFor, STANDARDS } from '../js/modules/ranks/standards.js';
 import { TIERS, epley, tierForRatio, computeRanks, previewSet, weightForRatio, strengthScore } from '../js/modules/ranks/logic.js';
 import { muscleRanks } from '../js/modules/ranks/muscles.js';
+import { loadFigure } from '../js/modules/ranks/figure.js';
 import { createRanks } from '../js/modules/ranks/service.js';
 
 // ---------- alias matching ----------
@@ -502,7 +503,8 @@ test('muscle map: a muscle takes the best tier of the ranked lifts that train it
   assert.equal(m.hamstrings.tier, null);
 });
 
-test('#/progress shows the muscle map and a "try a heavier set" slider that previews score and tier', () => {
+test('#/progress shows the muscle map and a "try a heavier set" slider that previews score and tier', async () => {
+  await loadFigure('male');
   const a = app();
   onboard(a.profile);
   benchDay(a.training);
@@ -547,7 +549,8 @@ test('the rank-up screen shows previous → new tier and the score gain; a tap c
   assert.equal(a.fx.querySelectorAll('.ranks-rankup').length, 0);
 });
 
-test('the muscle map shows the female figure for a female profile and switches with the profile', () => {
+test('the muscle map shows the female figure for a female profile and switches with the profile', async () => {
+  await Promise.all([loadFigure('male'), loadFigure('female')]);
   const a = app();
   onboard(a.profile, 'female', 60);
   benchDay(a.training);

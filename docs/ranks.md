@@ -1,8 +1,10 @@
 # Strength ranks (`#/progress`)
 
 Owner: Rank Developer. Code: `js/modules/ranks/` (`standards.js` thresholds, `logic.js` tiers + 1RM,
-`service.js` events → sets → ranks, `muscles.js` muscle map, `views.js` screen + rank-up, `detail.js` page of one exercise,
-`chart.js` its chart, `ranks.js` module). Tests: `tests/ranks.test.mjs`, `tests/rank-history.test.mjs`, `tests/progression.test.mjs`.
+`service.js` events → sets → ranks, `muscles.js` muscle map, `balance.js` muscle balance, `figure.js` loads the artwork
+(`muscle-art-male.js`, `muscle-art-female.js`), `views.js` screen + rank-up, `detail.js` page of one exercise,
+`chart.js` its chart, `ranks.js` module). Tests: `tests/ranks.test.mjs`, `tests/rank-history.test.mjs`, `tests/progression.test.mjs`,
+`tests/muscles.test.mjs`.
 Replaces the old gamification (XP, levels, badges, streaks, HUD, confetti/rockets), which is deleted.
 
 ## What the screen shows
@@ -30,6 +32,22 @@ Replaces the old gamification (XP, levels, badges, streaks, HUD, confetti/rocket
 "Stronger" card in training's summary (hook `workoutSummary`, `summary.js`): ranked lifts whose best score of all workouts up to
 this one is higher than the best of the workouts before it, "495 → 528 (+33)", with the old and new tier if it changed. A lift
 without an earlier score shows "First score". It is only text: the rank-up screen still comes when the set is checked off.
+
+## Muscle map: figures on demand
+Only the figure of the sex in the profile is loaded, by a dynamic `import()` when the Ranks tab draws the map, not at the start.
+The box has a fixed ratio (400 : 420), so nothing jumps. If the file does not come, the list of muscles stays and "Try again" asks
+for `?retry=1`, `?retry=2` …, because some browsers remember a failed `import()`. Both files are in `PRECACHE` (offline).
+
+## Muscle balance (`balance.js`)
+Information only: it changes no rank, score or colour and gives no points.
+- Level of a muscle = its rank in the muscle map + the progress to the next rank. **Typical rank** = median of the *other* ranked
+  muscles (with an even number the lower one of the middle two).
+- Behind = at least 2 ranks below the typical rank and at least 1.5 levels (so Bronze 90 % is not behind Gold 10 %). At most 3,
+  furthest behind first.
+- Compared from 4 ranked muscle groups and 3 different ranked standards (one deadlift alone ranks 4 groups).
+- Muscles without a ranked lift are "Not measured yet", never behind. Calves, abs, forearms, adductors have no standard at all.
+- Exercises (2–3 per muscle): ranked lifts with it as the main muscle, one per standard. Triceps, traps and lower back have none:
+  there first one ranked lift that trains it along (only that can move the rank), then unranked ones. Logged ones are links.
 
 ## Tiers (`ranks.tier.changed` → `tier`)
 `unranked`, `bronze`, `silver`, `gold`, `platinum`, `diamond`, `master`, `grandmaster` (in this order; `up` compares

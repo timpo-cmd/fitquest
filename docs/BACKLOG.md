@@ -3,19 +3,21 @@
 Decided with the owner on 2026-12-20/21. Build these in their own sessions (mode "Planung", then "Feature bauen").
 
 ## Wanted (functional, not design)
-6. Muscle balance: show lagging muscle groups (by rank) and suggest exercises.
 10. Shareable rank card: image with rank, score and muscle map, generated on the device.
 11. Bodyweight trend (moving average) + forecast to the goal weight.
 12. Saved meals ("My breakfast" in one tap) + weekly macro overview.
 14. Sync phone <-> PC (js/core/sync.js is prepared), free of charge only.
 16. Backup reminder when the last export is older than 2 weeks.
 17. Photo analysis online (needs a backend): clarify costs first.
-18. Load the muscle figures (~160 KB) only when the Ranks tab opens.
 
 ## Done
 1. Exercise detail page (2026-12-21): `#/progress/<exercise key>`, opened from the Ranks tab and from a finished workout; chart
    (score / est. 1RM), best sets, rank-ups, all sets. "Back" returns to where it was opened from (`ctx.back`).
 9. Rank history (2026-12-21): calculated from the logged sets with the bodyweight of their day, nothing extra is stored.
+6. Muscle balance (2026-12-21): card below the muscle map, `js/modules/ranks/balance.js`; rules in docs/ranks.md.
+18. Muscle figures on demand (2026-12-21): one file per figure, loaded when the Ranks tab opens. Start 535 → 316 KB.
+    Updates since then: always one complete version from the cache (`sw.js`), looked for at most hourly in the foreground
+    (`js/core/update.js`), never reloads the page. Raise `CACHE_VERSION` with every change.
 2. Post-workout summary (2026-12-21): `#/training/finished/<id>` after "Finish workout", `#/training/summary/<id>` from the
    history. Calculated from the sets, nothing stored. Strength records are now calculated in one place (`strengthRecords`).
 3. Next-set suggestion (2026-12-21): `js/modules/training/suggest.js`, optional rep range in the plan ("Reps up to").

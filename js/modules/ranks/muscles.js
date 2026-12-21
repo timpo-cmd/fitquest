@@ -4,7 +4,7 @@
 import { EXERCISES, MUSCLE_LABELS } from '../../core/exercises.js';
 import { TIERS } from './logic.js';
 
-/** The groups drawn in the figure (muscle-art.js). */
+/** The groups drawn in the figure (muscle-art-male.js, muscle-art-female.js). */
 export const MUSCLES = ['chest', 'shoulders', 'triceps', 'biceps', 'traps', 'lats', 'lowerback', 'glutes', 'quads', 'hamstrings']
   .map((id) => ({ id, label: MUSCLE_LABELS[id] }));
 

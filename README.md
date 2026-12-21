@@ -54,7 +54,7 @@ On a computer, DevTools → device toolbar shows the phone layout.
 ```
 index.html              shell (header, screen, tab bar, overlay layers), CSP
 manifest.webmanifest    PWA manifest  ·  icons/   app icons
-sw.js                   service worker (precache shell, network-first, offline fallback)
+sw.js                   service worker (one complete version from the cache; raise CACHE_VERSION with every change)
 serve.js / start.cmd    local static server
 css/tokens.css          dark-neon design tokens  ·  base.css layout  ·  components.css shared .fq-* components
 js/app.js               bootstrap, module registry, router wiring, settings (motion, units, backup, reset)
