@@ -77,3 +77,7 @@ button.training-set__prev:hover { color: var(--fq-text); }
 .training-chart__hit { fill: transparent; cursor: pointer; }
 .training-readout { font-weight: var(--fq-fw-bold); font-variant-numeric: tabular-nums; margin-bottom: var(--fq-s2); }
 .training-trail { display: inline-flex; align-items: center; gap: var(--fq-s2); }
+
+/* exercise name in a finished workout: opens its detail page */
+.training-link { color: inherit; text-decoration: underline; text-decoration-color: var(--fq-text-faint); text-underline-offset: 3px; }
+.screen--training a.fq-btn { text-decoration: none; }

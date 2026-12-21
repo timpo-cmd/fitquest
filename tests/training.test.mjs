@@ -265,7 +265,7 @@ test('reconcile skips workouts finished live and reports workouts that vanished 
   assert.equal(env.of('training.set.logged').length, 1, 'only the live set.logged');
   env.store.collection('training', 'workouts').remove(w.id); // e.g. a backup import without this workout
   env.svc.reconcile();
-  assert.deepEqual(env.of('training.workout.deleted'), [{ workoutId: w.id }]);
+  assert.deepEqual(env.of('training.workout.deleted'), [{ workoutId: w.id, backfill: true }]);
   env.svc.reconcile();
   assert.equal(env.of('training.workout.deleted').length, 1);
   const w2 = doWorkout(env, plan, [s(60, 8)]);

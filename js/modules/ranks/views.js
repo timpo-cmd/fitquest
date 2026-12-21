@@ -28,16 +28,18 @@ export function emblem(ui, tierId, { size = 'md' } = {}) {
   return ui.h('span', { class: ['ranks-emblem', `ranks-emblem--${size}`, `ranks-tier--${tierId}`], html: emblemSvg(tierId) });
 }
 
-function weightFormat(ctx) {
+/** kg(x) = calculated weights with one decimal, logged(x) = a logged weight exactly as in Training, number(x) = without the unit. */
+export function weightFormat(ctx) {
   const units = ctx.settings?.get?.().units === 'lb' ? 'lb' : 'kg';
   const conv = (kg) => Math.round((units === 'lb' ? kg * LB_PER_KG : kg) * 10) / 10;
-  return { units, kg: (kg) => `${ctx.ui.fmt(conv(kg), 1).replace(/[.,]0$/, '')} ${units}` };
+  return { units, number: conv, kg: (kg) => `${ctx.ui.fmt(conv(kg), 1).replace(/[.,]0$/, '')} ${units}`,
+    logged: (kg) => `${ctx.ui.fmt(units === 'lb' ? kg * LB_PER_KG : kg, 2)} ${units}` };
 }
 
 /** The logged weight of a set as text: "+10 kg" / "bodyweight" for pull-ups and dips, "30 kg" for all others. */
-const setWeight = (e, text, weight) => (e.load !== 'bodyweight' ? text : weight > 0 ? `+${text}` : 'bodyweight');
+export const setWeight = (e, text, weight) => (e.load !== 'bodyweight' ? text : weight > 0 ? `+${text}` : 'bodyweight');
 
-const DAY = { day: 'numeric', month: 'short', year: 'numeric' };
+export const DAY = { day: 'numeric', month: 'short', year: 'numeric' };
 
 /** Bar towards the next tier, in its colour: "label … 62 %". */
 function tierProgress(ui, label, progress, nextId) {
@@ -66,34 +68,17 @@ function overallCard(ctx, overall) {
     next ? tierProgress(ui, `Towards ${next.label}`, overall.progress, next.id) : null);
 }
 
-function exerciseCard(ctx, e) {
+/** Address of the detail page of an exercise (exercise = its key, exerciseKey(name)). */
+const detailHref = (exerciseId) => `#/progress/${encodeURIComponent(exerciseId)}`;
+
+/** Emblem, name, tier and score of an exercise. href: the whole head is a link (Ranks tab). */
+export function exerciseHead(ctx, e, { href = null } = {}) {
   const { ui } = ctx;
-  const w = weightFormat(ctx);
-  const best = e.best
-    ? ui.h('div', { class: 'ranks-best' },
-      ui.stat({ label: `Estimated 1-rep max${{ bodyweight: ' incl. bodyweight', dumbbell: ' per dumbbell' }[e.load] ?? ''}`, value: w.kg(e.best.e1rm) }),
-      ui.h('div', { class: 'fq-card__subtitle' }, `Best set ${setWeight(e, w.kg(e.best.weightKg), e.best.weightKg)} × ${e.best.reps} · ${ui.fmtDate(e.best.date, DAY)}`))
-    : e.load === 'bodyweight' ? null // no bodyweight in the profile yet: the note below says so
-      : ui.h('p', { class: 'fq-card__subtitle' }, 'Only bodyweight sets so far – add weight to get a 1RM.');
-
-  let rankLine;
-  if (!e.standardId) rankLine = ui.h('p', { class: 'ranks-note' }, 'Tracked with 1RM and history – there is no strength standard for this exercise.');
-  else if (e.needsProfile) rankLine = ui.h('p', { class: 'ranks-note' }, 'Add sex and bodyweight in your profile to rank this lift.');
-  else if (e.nextTier) {
-    const next = TIERS.find((t) => t.id === e.nextTier);
-    rankLine = tierProgress(ui, `+${w.kg(e.kgToNext)} to ${next.label} (1RM ${w.kg(e.nextTargetKg)})`, e.progress, next.id);
-  } else rankLine = ui.h('p', { class: 'ranks-note' }, 'Top rank reached.');
-
-  const history = ui.h('details', { class: 'ranks-history' },
-    ui.h('summary', {}, `History · ${e.setCount} ${e.setCount === 1 ? 'set' : 'sets'}`),
-    ui.list(e.history.slice(0, 8).map((d) => ui.listItem({
-      title: ui.fmtDate(d.date, DAY), meta: `${d.sets} ${d.sets === 1 ? 'set' : 'sets'}`, trail: d.e1rm ? `1RM ${w.kg(d.e1rm)}` : 'bodyweight' }))));
-
   const score = e.score != null
     ? ui.h('div', { class: ['ranks-score', `ranks-tier--${e.tier}`], 'aria-label': `Strength score ${e.score} of 1000` },
       ui.h('span', { class: 'ranks-score__value' }, String(e.score)), ui.h('span', { class: 'ranks-score__unit' }, 'score'))
     : null;
-  const head = ui.h('div', { class: 'ranks-ex__head' },
+  return ui.h(href ? 'a' : 'div', { class: 'ranks-ex__head', href },
     e.tier ? emblem(ui, e.tier) : null,
     ui.h('div', { class: 'ranks-ex__title' },
       ui.h('div', { class: 'fq-card__title' }, e.name),
@@ -101,7 +86,71 @@ function exerciseCard(ctx, e) {
         ui.h('span', { class: ['ranks-ex__tier', e.tier ? `ranks-tier--${e.tier}` : 'ranks-ex__tier--none'] }, e.tier ? tierLabel(e.tier) : 'No rank standard'),
         e.standardLabel && e.standardLabel.toLowerCase() !== e.name.trim().toLowerCase() ? ui.h('span', { class: 'ranks-ex__std' }, e.standardLabel) : null)),
     score);
-  return ui.card({ class: ['ranks-ex', e.tier && `ranks-tier--${e.tier}`, e.tier && 'ranks-ex--ranked'] }, head, best, rankLine, trySlider(ctx, e), history);
+}
+
+/** What is left to the next rank, or why there is none. */
+export function rankLine(ctx, e) {
+  const { ui } = ctx;
+  const w = weightFormat(ctx);
+  if (!e.standardId) return ui.h('p', { class: 'ranks-note' }, 'Tracked with 1RM and history – there is no strength standard for this exercise.');
+  if (e.needsProfile) return ui.h('p', { class: 'ranks-note' }, 'Add sex and bodyweight in your profile to rank this lift.');
+  if (!e.nextTier) return e.score != null ? ui.h('p', { class: 'ranks-note' }, 'Top rank reached.') : null;
+  const next = TIERS.find((t) => t.id === e.nextTier);
+  return tierProgress(ui, `+${w.kg(e.kgToNext)} to ${next.label} (1RM ${w.kg(e.nextTargetKg)})`, e.progress, next.id);
+}
+
+/** Rank-ups, newest first: date, old → new tier; with the exercise (as a link) where several are mixed. */
+export function rankUpList(ctx, ups, { names = false } = {}) {
+  const { ui } = ctx;
+  const pill = (id) => ui.h('span', { class: ['ranks-ex__tier', `ranks-tier--${id}`] }, tierLabel(id));
+  return ui.h('ol', { class: 'ranks-ups' }, ups.map((u) => {
+    const text = [
+      ui.h('span', { class: 'ranks-ups__dot', 'aria-hidden': 'true' }),
+      ui.h('span', { class: 'ranks-ups__body' },
+        ui.h('span', { class: 'ranks-ups__main' },
+          names ? ui.h('span', { class: 'ranks-ups__name' }, u.name) : null,
+          ui.h('span', { class: 'ranks-ups__date' }, ui.fmtDate(u.date, DAY))),
+        ui.h('span', { class: 'ranks-ups__path' }, pill(u.previousTier), ui.h('span', { class: 'ranks-rankup__arrow', role: 'img', 'aria-label': 'to' }, '→'), pill(u.tier)))];
+    return ui.h('li', { class: `ranks-tier--${u.tier}` }, names
+      ? ui.h('a', { class: 'ranks-ups__row', href: detailHref(u.exerciseId) }, text)
+      : ui.h('div', { class: 'ranks-ups__row' }, text));
+  }));
+}
+
+const TIMELINE_FIRST = 5;
+let timelineOpen = false; // stays open when coming back from a detail page
+
+function timelineCard(ctx, timeline) {
+  const { ui } = ctx;
+  if (!timeline.length) return null;
+  const box = ui.h('div', { class: 'ranks-timeline' });
+  const draw = () => {
+    ui.clear(box);
+    box.append(rankUpList(ctx, timelineOpen ? timeline : timeline.slice(0, TIMELINE_FIRST), { names: true }));
+    if (timeline.length > TIMELINE_FIRST) {
+      box.append(ui.button({ label: timelineOpen ? 'Show less' : `Show all ${timeline.length}`, size: 'sm', block: true,
+        onClick: () => { timelineOpen = !timelineOpen; draw(); } }));
+    }
+  };
+  draw();
+  return ui.card({ title: 'Rank history', subtitle: 'When you reached each rank' }, box);
+}
+
+function exerciseCard(ctx, e) {
+  const { ui } = ctx;
+  const w = weightFormat(ctx);
+  const best = e.best
+    ? ui.h('div', { class: 'ranks-best' },
+      ui.stat({ label: `Estimated 1-rep max${{ bodyweight: ' incl. bodyweight', dumbbell: ' per dumbbell' }[e.load] ?? ''}`, value: w.kg(e.best.e1rm) }),
+      ui.h('div', { class: 'fq-card__subtitle' }, `Best set ${setWeight(e, w.logged(e.best.weightKg), e.best.weightKg)} × ${e.best.reps} · ${ui.fmtDate(e.best.date, DAY)}`))
+    : e.load === 'bodyweight' ? null // no bodyweight in the profile yet: the note below says so
+      : ui.h('p', { class: 'fq-card__subtitle' }, 'Only bodyweight sets so far – add weight to get a 1RM.');
+  const href = detailHref(e.exerciseId);
+  const sets = `${e.setCount} ${e.setCount === 1 ? 'set' : 'sets'}`;
+  return ui.card({ class: ['ranks-ex', e.tier && `ranks-tier--${e.tier}`, e.tier && 'ranks-ex--ranked'] },
+    exerciseHead(ctx, e, { href }), best, rankLine(ctx, e), trySlider(ctx, e),
+    ui.h('a', { class: 'ranks-more', href, 'aria-label': `History of ${e.name}, ${sets}` },
+      ui.h('span', {}, `History · ${sets}`), ui.h('span', { 'aria-hidden': 'true' }, '›')));
 }
 
 /** "Try a heavier set": drag the weight to the right and watch score and tier climb (preview only, nothing is logged). */
@@ -216,6 +265,8 @@ export function renderProgress(root, ctx, view) {
     const map = muscleCard(ctx, view);
     if (map) stack.append(map);
   }
+  const history = timelineCard(ctx, view.timeline);
+  if (history) stack.append(history);
   stack.append(...view.exercises.map((e) => exerciseCard(ctx, e)));
   root.append(stack);
 }

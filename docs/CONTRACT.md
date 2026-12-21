@@ -47,9 +47,12 @@ The storage namespace `gamification` of the removed module stays valid only so t
 | `ctx.contract` | `EVENTS, validateEvent, MEAL_GROUPS, MACROS, PR_KINDS, SEXES, ACTIVITY_LEVELS, BODY_GOALS, CONTRACT_VERSION` |
 | `ctx.profile` | shared profile (see 3a). Every module: `get(), isComplete(), ageOn(date?), bodyweightLog(), latestBodyweight(), bodyweightOn(date)` (frozen, read-only). The **profile** module additionally gets `save(patch)`, `logBodyweight(kg, { date?, source? })`, `removeBodyweight(date)` |
 | `ctx.navigate(path)` | e.g. `ctx.navigate('training/workout/w-1')` |
+| `ctx.back(fallback)` | to the screen (and scroll position) this one was opened from; `fallback` = route if there is none (direct link) |
 | `ctx.settings` | `get() → { units: 'kg'\|'lb', reducedMotion: 'system'\|'on'\|'off' }`, `motionAllowed() → bool` |
 | `ctx.slots` | `fx` (full-screen overlay, pointer-events none; **ranks only**, e.g. a short rank-up highlight). The header HUD slot is gone. |
 | `ctx.params` | only in `mount`: route parts after the module route |
+
+Address other modules may link to: `#/progress/<encodeURIComponent(exerciseKey(name))>` = detail page of an exercise (ranks).
 
 Rules: modules never import each other's files and never read another module's storage. All cross-module
 communication is via events below. Units: weights are always **kg** in storage and events; convert only for display.
@@ -60,7 +63,8 @@ Dates (`date`) are the **local** calendar day `YYYY-MM-DD` (use `ui.todayKey()`)
 Envelope delivered to listeners: `{ id, type, v (contract version), ts, source, payload }`.
 `bus.emit` validates the payload and **throws** on a violation (unknown type, missing/mistyped required field), so
 contract bugs show up at once. Extra fields are allowed. A listener that throws is logged and does not affect others.
-The last 500 envelopes are kept in `core/eventLog` (local, not synced) → `bus.history()`.
+The last 500 envelopes are kept in `core/eventLog` (local, not synced) → `bus.history()`. Events with
+`backfill: true` are stored together with the next other event.
 
 Types: `string`, `number` (finite), `int` (integer ≥ 0), `date` (YYYY-MM-DD), `ts` (epoch ms), `bool`, `array`,
 `enum:a|b`. `?` = optional.

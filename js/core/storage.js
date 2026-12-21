@@ -231,6 +231,8 @@ export function createStore({ backend = localStorageBackend(), now = () => Date.
     return {
       get(fallback = null) { const d = read(key, null); return d && !d.deletedAt ? d.value : fallback; },
       meta() { return read(key, null); },
+      /** The stored text: cheap to compare, so a cache can tell whether anyone (import, another tab) changed the doc. */
+      raw() { return backend.get(key); },
       set(value) {
         const prev = read(key, null);
         write(key, { value, updatedAt: now(), rev: (prev?.rev ?? 0) + 1 });

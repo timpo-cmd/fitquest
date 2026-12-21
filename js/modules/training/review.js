@@ -5,6 +5,9 @@ import { formatters, PR_LABELS } from './format.js';
 // Trophies only for strength records (weight, reps, 1RM), not for session volume, which grows by just doing more sets.
 const strengthPRs = (w) => (w.prs ?? []).filter((p) => p.kind !== 'volume');
 
+/** Detail page of an exercise in the ranks module (docs/CONTRACT.md, addresses for other modules). */
+const detailHref = (ex) => `#/progress/${encodeURIComponent(keyOf(ex))}`;
+
 export function renderHistory(box, ctx, svc) {
   const { ui } = ctx;
   const f = formatters(ctx);
@@ -35,9 +38,8 @@ export function renderDetail(root, ctx, svc, id) {
     strengthPRs(w).length ? ui.card({ title: '🏆 Personal records' },
       ui.list(strengthPRs(w).map((p) => ui.listItem({ title: p.exerciseName, meta: f.pr(p) })))) : '',
     ...w.exercises.map((ex) => ui.card({
-      title: ex.name, subtitle: f.volume(volumeOf(ex.sets)),
-      actions: ui.button({ label: 'Chart', size: 'sm', variant: 'ghost', ariaLabel: `Chart of ${ex.name}`,
-        onClick: () => ctx.navigate(`training/progress/${encodeURIComponent(keyOf(ex))}`) }),
+      title: ui.h('a', { class: 'training-link', href: detailHref(ex) }, ex.name), subtitle: f.volume(volumeOf(ex.sets)),
+      actions: ui.h('a', { class: 'fq-btn fq-btn--sm fq-btn--ghost', href: detailHref(ex), 'aria-label': `Details of ${ex.name}` }, 'Details'),
     }, ui.list(ex.sets.map((s, i) => ui.listItem({
       title: `Set ${i + 1}`,
       trail: ui.h('span', { class: 'training-trail' }, f.set(s, ex.name),

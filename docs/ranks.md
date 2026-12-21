@@ -1,19 +1,30 @@
 # Strength ranks (`#/progress`)
 
 Owner: Rank Developer. Code: `js/modules/ranks/` (`standards.js` thresholds, `logic.js` tiers + 1RM,
-`service.js` events → sets → ranks, `muscles.js` muscle map, `views.js` screen + rank-up, `ranks.js` module). Tests: `tests/ranks.test.mjs`.
+`service.js` events → sets → ranks, `muscles.js` muscle map, `views.js` screen + rank-up, `detail.js` page of one exercise,
+`chart.js` its chart, `ranks.js` module). Tests: `tests/ranks.test.mjs`, `tests/rank-history.test.mjs`.
 Replaces the old gamification (XP, levels, badges, streaks, HUD, confetti/rockets), which is deleted.
 
 ## What the screen shows
 - Every exercise with at least one logged set, most recently trained first: tier emblem + name, **estimated 1RM**
-  (Epley) and the set it came from, a bar towards the next tier with the 1RM needed for it at today's bodyweight,
-  and a collapsible history (best 1RM and number of sets per day).
+  (Epley) and the set it came from, a bar towards the next tier with the 1RM needed for it at today's bodyweight.
+  The head of the card and its "History" row open the detail page.
 - Exercises without a standard (e.g. cable curls, own exercises) show 1RM and history only. Sets with 0 kg are listed
   but carry no 1RM, except for pull-ups and dips (see Calculation).
 - All names of one exercise ("Bench Press", "Bankdrücken") are one card, titled with the name used last.
 - **Overall rank** on top: mean of (tier index + progress) over the standard lifts trained, each standard counted once
   (e.g. Deadlift and Sumo deadlift count as the better of the two).
+- **Rank history**: every rank-up of all exercises, newest first (five, the rest on demand). Per exercise and day one entry,
+  from the best tier before to the new one ("Unranked → Gold").
 - Without sex or bodyweight in the profile every standard lift is Unranked and the screen links to the profile.
+
+## Detail page (`#/progress/<exercise key>`)
+- Same head as in the Ranks tab, chart, best sets (heaviest weight; best 1RM), rank-ups of this exercise, all sets by day.
+- Chart: one point per training day = its best set, on a true time axis; "Strength score" or "Est. 1RM" (exercises without
+  a rank: 1RM only). The highest **score** is always the score of today. The highest **1RM** can be on another day, because
+  the bodyweight changes; that is right. Date and value axis and the last value are always visible; a tap or the arrow keys
+  (one Tab stop, Home/End) show any other day.
+- Everything on both pages comes from one `computeRanks()` result, so rank, chart and rank history cannot disagree.
 
 ## Tiers (`ranks.tier.changed` → `tier`)
 `unranked`, `bronze`, `silver`, `gold`, `platinum`, `diamond`, `master`, `grandmaster` (in this order; `up` compares
@@ -28,7 +39,9 @@ hexagon (Platinum, Diamond with rays), star in a hexagon (Master, Grandmaster wi
   Without a bodyweight in the profile they stay Unranked without a 1RM.
 - **Dumbbell lifts:** the logged weight, the 1RM and the standard are the weight of **one** dumbbell.
 - Ratio of a set = its 1RM ÷ bodyweight on the day of the set (`ctx.profile.bodyweightOn(date)`); the set with the
-  best ratio sets the tier. The target for the next tier uses the latest bodyweight.
+  best ratio sets the tier. The target for the next tier uses the latest bodyweight. The bodyweight of a day is the last
+  entry up to that day, before the first entry the first one. So a later weight gain never lowers a rank, but correcting an
+  old entry changes the ranks, the chart and the rank history of that time. The sex is the one in the profile today.
 - Re-ranked on every `training.set.logged/unlogged`, `training.workout.discarded/deleted`, `profile.updated` and
   `profile.bodyweight.*`; each changed tier is emitted once as `ranks.tier.changed` (also downwards).
 - Rank-up animation (`ctx.slots.fx`, ~2 s, scale/fade with `--fq-dur-slow`) only for a tier rise caused by a set just
@@ -81,6 +94,9 @@ and English), else up to 1 typo (5–8 letters) or 2 (9+), only if one exercise 
   `reconcile()` sends `training.set.logged` once per set of every finished workout it has not announced on this
   device, with the extra fields `date` (workout day) and `backfill: true` (contract allows extra fields); workouts
   that disappeared without an event (import) get `training.workout.deleted`. Its list: `fq:d:training:announced`
-  (device-only). Backfilled changes are announced but never animated.
+  (device-only), written after the events, so a start that was cut off is repeated. The sets of one catch-up are saved and
+  compared once at its end. Backfilled changes are announced but never animated.
+- Speed: `service.js` keeps the last result in memory and hands it out until the stored ledger, the sex or the bodyweight log
+  differ (checked on every read, so an import or another tab is noticed without an event).
 - Old gamification data (`fq:*:gamification:*`) is left untouched and ignored; `gamification` stays a storage module
   so old backups still import.

@@ -3,7 +3,7 @@
 // developing on localhost), falling back to cache when offline. Every successful response is
 // cached, so files a module adds later are cached automatically after the first online load.
 // Every js/css file belongs in PRECACHE (tests/integration.test.mjs checks); bump CACHE_VERSION when the list changes.
-const CACHE_VERSION = 'fitquest-v13';
+const CACHE_VERSION = 'fitquest-v14';
 const PRECACHE = [
   './', './index.html', './manifest.webmanifest',
   './css/tokens.css', './css/base.css', './css/components.css',
@@ -11,7 +11,7 @@ const PRECACHE = [
   './js/core/storage.js', './js/core/sync.js', './js/core/ui.js', './js/core/profile.js', './js/core/exercises.js',
   './js/modules/nutrition/nutrition.js', './js/modules/nutrition/nutrition.css',
   './js/modules/training/training.js', './js/modules/training/training.css',
-  './js/modules/ranks/ranks.js', './js/modules/ranks/ranks.css', './js/modules/ranks/logic.js', './js/modules/ranks/standards.js', './js/modules/ranks/views.js', './js/modules/ranks/service.js', './js/modules/ranks/muscles.js', './js/modules/ranks/muscle-art.js',
+  './js/modules/ranks/ranks.js', './js/modules/ranks/ranks.css', './js/modules/ranks/logic.js', './js/modules/ranks/standards.js', './js/modules/ranks/views.js', './js/modules/ranks/detail.js', './js/modules/ranks/chart.js', './js/modules/ranks/service.js', './js/modules/ranks/muscles.js', './js/modules/ranks/muscle-art.js',
   './js/modules/profile/profile.js', './js/modules/profile/profile.css', './js/modules/profile/logic.js', './js/modules/profile/views.js',
   './js/modules/nutrition/logic.js', './js/modules/nutrition/off.js', './js/modules/nutrition/tracker.js', './js/modules/nutrition/views.js', './js/modules/nutrition/photo.js', './js/modules/nutrition/photo-view.js',
   './js/modules/training/format.js', './js/modules/training/logic.js', './js/modules/training/plans.js', './js/modules/training/picker.js', './js/modules/training/review.js', './js/modules/training/service.js', './js/modules/training/workout.js',

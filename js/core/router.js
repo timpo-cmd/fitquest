@@ -31,20 +31,53 @@ export function followRedirects(start, redirect, routes, defaultRoute) {
   return { ...cur, redirected };
 }
 
+/**
+ * Every history entry carries its number ({ fq: n } in history.state, kept over a reload). So back() knows whether there is a
+ * FitQuest screen before this one, and going back (button or phone gesture) returns to the scroll position it was left at.
+ * onChange({ route, params, scrollY }): scrollY = where to scroll to, 0 for a newly opened screen.
+ */
 export function createRouter({ routes, defaultRoute, onChange, redirect = null }) {
+  const scrolls = new Map(); // entry number → scroll position when it was left (until the page is reloaded)
+  let here = null; // number of the entry on screen
+  let leaving = false; // back() was called and the browser has not moved yet: a double tap goes back once
+  if (history.scrollRestoration) history.scrollRestoration = 'manual';
+
+  /** Numbers the current entry if it is new. Returns the scroll position to show it at. */
+  function arrive() {
+    leaving = false;
+    if (here !== null) scrolls.set(here, window.scrollY);
+    const known = history.state?.fq;
+    const next = Number.isInteger(known) ? known : here === null ? 0 : here + 1;
+    if (next !== known) {
+      for (const n of [...scrolls.keys()]) if (n >= next) scrolls.delete(n); // entries this new one replaced
+      history.replaceState({ fq: next }, '');
+    }
+    const returned = next !== here;
+    here = next;
+    return returned ? scrolls.get(next) ?? 0 : 0;
+  }
+
   const resolve = () => {
+    const scrollY = arrive();
     const { route, params, redirected } = followRedirects(parseHash(location.hash, defaultRoute), redirect, routes, defaultRoute);
-    if (redirected) history.replaceState(null, '', '#/' + [route, ...params].map(encodeURIComponent).join('/'));
-    onChange({ route, params });
+    if (redirected) history.replaceState({ fq: here }, '', '#/' + [route, ...params].map(encodeURIComponent).join('/'));
+    onChange({ route, params, scrollY });
   };
   window.addEventListener('hashchange', resolve);
   return {
     start: resolve,
     navigate(path, { replace = false } = {}) {
       const target = '#/' + String(path).replace(/^#?\/?/, '');
-      if (replace) { history.replaceState(null, '', target); resolve(); }
+      if (replace) { history.replaceState({ fq: here ?? 0 }, '', target); resolve(); }
       else if (location.hash === target) resolve();
       else location.hash = target;
+    },
+    /** To the screen this one was opened from; without one (opened by a direct link) to `fallback`. */
+    back(fallback = defaultRoute) {
+      if (!here) { this.navigate(fallback, { replace: true }); return; }
+      if (leaving) return;
+      leaving = true;
+      history.back();
     },
     current: () => parseHash(location.hash, defaultRoute),
   };

@@ -81,8 +81,8 @@ export class FakeElement extends FakeNode {
   }
   removeEventListener(type, fn) { this.listeners.get(type)?.delete(fn); }
   /** Fires an event that bubbles up to the root. Returns the listeners' return values (to await). */
-  fire(type) {
-    const event = { type, target: this, preventDefault() {} };
+  fire(type, props = {}) {
+    const event = { type, target: this, preventDefault() {}, ...props };
     const results = [];
     for (let el = this; el; el = el.parentNode) for (const fn of [...(el.listeners?.get(type) ?? [])]) results.push(fn(event));
     return Promise.all(results);

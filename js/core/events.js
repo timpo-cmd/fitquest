@@ -30,7 +30,8 @@ export function createBus({ store = null, now = () => Date.now(), onListenerErro
     const env = { id: newId('evt'), type, v: CONTRACT_VERSION, ts: now(), source: source ?? type.split('.')[0], payload };
     history.push(env);
     if (history.length > HISTORY_LIMIT) history = history.slice(-HISTORY_LIMIT);
-    if (logDoc) logDoc.set(history);
+    // hundreds of backfilled events can come in a row at a start: they are stored together with the next other event
+    if (logDoc && !payload.backfill) logDoc.set(history);
     for (const key of [type, '*']) {
       for (const fn of [...(handlers.get(key) ?? [])]) {
         try { fn(env); } catch (err) { reportError(err, env); }

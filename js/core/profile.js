@@ -57,6 +57,16 @@ export function validateProfile(p, { requireAll = false, today = localDay() } = 
   return errors;
 }
 
+/** Fast bodyweightOn(date) for many dates over one read of the (sorted) log: latest entry on or before the day, else the first one. */
+export function bodyweightLookup(log) {
+  return (date) => {
+    let lo = 0;
+    let hi = log.length;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (log[mid].date <= date) lo = mid + 1; else hi = mid; }
+    return log[lo - 1] ?? log[0] ?? null;
+  };
+}
+
 const LEGACY_GOAL = { lose: 'cut', maintain: 'maintain', gain: 'bulk' };
 const LEGACY_PACE = { cut: 0.5, maintain: 0, bulk: 0.25 };
 
@@ -86,10 +96,7 @@ export function createProfile({ store, bus, today = () => localDay() }) {
   const get = () => doc.get(null);
   const bodyweightLog = () => log.all().sort((a, b) => a.date.localeCompare(b.date));
   const latestBodyweight = () => bodyweightLog().at(-1) ?? null;
-  const bodyweightOn = (date) => {
-    const list = bodyweightLog();
-    return list.filter((e) => e.date <= date).at(-1) ?? list[0] ?? null;
-  };
+  const bodyweightOn = (date) => bodyweightLookup(bodyweightLog())(date);
   const isComplete = () => {
     const p = get();
     return !!p && !!p.completedAt && validateProfile(p, { requireAll: true, today: today() }).length === 0 && !!latestBodyweight();

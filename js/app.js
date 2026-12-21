@@ -63,6 +63,7 @@ function contextFor(mod) {
     ui,
     contract,
     navigate: (path, opts) => router.navigate(path, opts),
+    back: (fallback) => router.back(fallback),
     settings: { get: getSettings, motionAllowed: ui.motionAllowed },
     // profile: read-only for everyone; the profile module alone may save / log bodyweight.
     profile: mod.id === 'profile' ? profileService : profileView,
@@ -97,7 +98,7 @@ const router = createRouter({
     }
     return null;
   },
-  onChange({ route, params }) {
+  onChange({ route, params, scrollY }) {
     const mod = MODULES.find((m) => m.route === route);
     if (active && active.mod !== mod) { try { active.mod.unmount?.(); } catch (e) { console.error(e); } }
     for (const a of els.tabbar.querySelectorAll('.tab')) {
@@ -114,7 +115,7 @@ const router = createRouter({
     }
     active = { mod };
     els.screen.focus({ preventScroll: true });
-    window.scrollTo(0, 0);
+    window.scrollTo(0, scrollY);
     bus.emit('app.route.changed', { route, params });
   },
 });

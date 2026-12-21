@@ -167,7 +167,7 @@ export function createTraining({ db, bus, now = () => Date.now(), bodyweightOn =
      * Boot-time catch-up (called on app.ready): finished workouts that never went through this device's live
      * events (logged before the ranks module existed, or brought in or changed by a backup import) are announced as
      * training.set.logged with the extra fields `backfill: true` and `date`; announced workouts that vanished
-     * without an event (import) get a training.workout.deleted. Listeners key sets by slot, so a repeat is harmless.
+     * without an event (import) get a training.workout.deleted (also with `backfill: true`). Listeners key sets by slot, so a repeat is harmless.
      */
     reconcile() {
       const known = { ...announcedDoc.get({}) };
@@ -179,7 +179,7 @@ export function createTraining({ db, bus, now = () => Date.now(), bodyweightOn =
         if (seen === signature) continue;
         if (seen === true) { known[w.id] = signature; continue; } // noted by an earlier version
         // changed without an event (backup import): take it back, then announce it again
-        if (seen !== undefined) events.push(['training.workout.deleted', { workoutId: w.id }]);
+        if (seen !== undefined) events.push(['training.workout.deleted', { workoutId: w.id, backfill: true }]);
         for (const ex of w.exercises ?? []) {
           for (const set of ex.sets ?? []) {
             if (!Number.isInteger(set.setIndex) || !Number.isInteger(set.reps) || !Number.isFinite(set.weightKg)) continue;
@@ -195,10 +195,10 @@ export function createTraining({ db, bus, now = () => Date.now(), bodyweightOn =
       for (const id of Object.keys(known)) {
         if (liveIds.has(id)) continue;
         delete known[id];
-        events.push(['training.workout.deleted', { workoutId: id }]);
+        events.push(['training.workout.deleted', { workoutId: id, backfill: true }]);
       }
-      announcedDoc.set(known);
       for (const [type, payload] of events) bus.emit(type, payload);
+      announcedDoc.set(known); // only now: if the app is closed half way, the next start announces them again
       return events.length;
     },
 

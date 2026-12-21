@@ -14,7 +14,7 @@ component, a new `<link>` in `index.html`)? Write it on BRETT.md; the owner make
 | `js/core/storage.js` | Rank Developer | only `LOCAL_KEYS` (e.g. drop `fq:d:gamification:progress`, add new `{ local: true }` names of **both** modules on request). Keep `'gamification'` in `MODULES` (old backups must still import) |
 | `css/tokens.css`, `css/components.css` | Rank Developer | only gamification leftovers (`--fq-gamification`, `.fq-toast--xp`) |
 | `README.md` | Rank Developer | replace the XP/levels text; the Onboarding Developer sends a short section via BRETT.md or writes `docs/profile.md` |
-| `tests/ranks.test.mjs` (new), `tests/training.test.mjs`, `tests/gamification.test.mjs`, `tests/xp-integrity.test.mjs`, `tests/photo.test.mjs`, `tests/backup-sync.test.mjs` | Rank Developer | the last four import or name gamification code; delete/adapt with it |
+| `tests/ranks.test.mjs` (new), `tests/rank-history.test.mjs`, `tests/training.test.mjs`, `tests/gamification.test.mjs`, `tests/xp-integrity.test.mjs`, `tests/photo.test.mjs`, `tests/backup-sync.test.mjs` | Rank Developer | the last four import or name gamification code; delete/adapt with it |
 | `docs/ranks.md` (new) | Rank Developer | tier list + standards |
 | `js/modules/profile/**` | Onboarding Developer | entry `profile.js` (id `profile`, route `profile`, `tab: false`, hooks `redirect` + `settings`), `logic.js`, `views.js`, `profile.css` (stubs) |
 | `js/modules/nutrition/**` | Onboarding Developer | goals from the profile (`profile.updated` → `nutrition.goals.updated` with `source: 'profile'`); replace the old goal calculator |

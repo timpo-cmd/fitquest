@@ -5,8 +5,10 @@
 //   (key = exerciseKey(name), shared by all names of one exercise; the ledger keeps the raw exerciseId of training)
 // One record per set slot: re-checking a set replaces it, unchecking / discarding / deleting removes it,
 // so nothing is ever counted twice.
+// Speed: the parsed ledger and the last view are kept in memory. Every read first compares what they were made from (stored text
+// of the ledger, sex, bodyweight log), so a change without an event (backup import, another tab) is seen as well.
 import { exerciseKey } from '../../core/exercises.js';
-import { localDay } from '../../core/profile.js';
+import { bodyweightLookup, localDay } from '../../core/profile.js';
 import { computeRanks, tierIndex } from './logic.js';
 
 const slotKey = (p) => `${p.workoutId}|${p.exerciseId}|${p.setIndex}`;
@@ -18,18 +20,36 @@ export function createRanks({ db, bus, profile }) {
   const gainListeners = new Set();
   const scores = () => new Map(view().exercises.filter((e) => e.score != null).map((e) => [e.exerciseId, e]));
 
-  const ledger = () => {
-    const v = ledgerDoc.get(null);
-    return v && typeof v.sets === 'object' && v.sets ? v : { sets: {} };
-  };
+  let book = null; // { sets, raw } = parsed ledger and the stored text it belongs to
+  let unsaved = false; // backfilled sets that are only in memory until flush()
+  let revision = 0; // +1 with every other state of the ledger
+  function ledger() {
+    if (unsaved) return book;
+    const raw = ledgerDoc.raw();
+    if (!book || book.raw !== raw) {
+      const v = ledgerDoc.get(null);
+      book = { sets: v && typeof v.sets === 'object' && v.sets ? v.sets : {}, raw };
+      revision += 1;
+    }
+    return book;
+  }
+  function saveLedger() {
+    ledgerDoc.set({ sets: book.sets });
+    book.raw = ledgerDoc.raw();
+    unsaved = false;
+  }
 
+  let cached = null; // { key, view }
+  /** The current ranks (see computeRanks). Read only: the same object is handed out until something changes. */
   function view() {
-    return computeRanks({
-      sets: Object.values(ledger().sets),
-      sex: profile.get()?.sex ?? null,
-      bodyweightOn: (date) => profile.bodyweightOn(date),
-      latestBodyweight: () => profile.latestBodyweight(),
-    });
+    const { sets } = ledger();
+    const sex = profile.get()?.sex ?? null;
+    const log = profile.bodyweightLog();
+    const key = `${revision}|${sex}|${log.map((e) => `${e.date}:${e.weightKg}`).join()}`;
+    if (cached?.key !== key) {
+      cached = { key, view: computeRanks({ sets: Object.values(sets), sex, bodyweightOn: bodyweightLookup(log), latestBodyweight: () => log.at(-1) ?? null }) };
+    }
+    return cached.view;
   }
 
   /** Tiers announced under a raw exerciseId (before the exercise library, or a name the library learned later) move to the
@@ -46,8 +66,9 @@ export function createRanks({ db, bus, profile }) {
   }
   rekeyTiers();
 
-  /** Compares the current tiers with the announced ones, emits ranks.tier.changed for each difference. */
-  function announce({ live, before = null }) {
+  /** Compares the current tiers with the announced ones, emits ranks.tier.changed for each difference.
+   *  liveKey: exercise of the set just checked off; only its own rise, caused by this set, counts as live (rank-up screen). */
+  function announce({ liveKey = null, before = null } = {}) {
     const announced = { ...tiersDoc.get({}) };
     const current = new Map(view().exercises.filter((e) => e.tier).map((e) => [e.exerciseId, e]));
     const ids = new Set([...Object.keys(announced), ...current.keys()]);
@@ -60,6 +81,7 @@ export function createRanks({ db, bus, profile }) {
       if (tier === 'unranked') delete announced[id]; else announced[id] = tier;
       changes.push({ exerciseId: id, exerciseName: e?.name ?? id, tier, previousTier, up: tierIndex(tier) > tierIndex(previousTier) });
     }
+    const isLive = (id) => id === liveKey && (current.get(id)?.tierIndex ?? 0) > (before?.get(id)?.tierIndex ?? 0);
     if (!changes.length) return [];
     tiersDoc.set(announced);
     for (const c of changes) {
@@ -67,16 +89,23 @@ export function createRanks({ db, bus, profile }) {
       for (const fn of [...listeners]) {
         // score before/after for the rank-up screen (listener only; the event payload stays as in the contract)
         const after = current.get(c.exerciseId)?.score ?? null;
-        try { fn({ ...c, live, score: after, previousScore: before?.get(c.exerciseId)?.score ?? null }); } catch (err) { console.error('[ranks] listener failed', err); }
+        try { fn({ ...c, live: isLive(c.exerciseId), score: after, previousScore: before?.get(c.exerciseId)?.score ?? null }); } catch (err) { console.error('[ranks] listener failed', err); }
       }
     }
     return changes;
   }
 
-  function editLedger(fn) {
-    const l = ledger();
-    fn(l.sets);
-    ledgerDoc.set(l);
+  function editLedger(fn, { later = false } = {}) {
+    fn(ledger().sets);
+    revision += 1;
+    if (!later) { saveLedger(); return; }
+    // backfill: many events in a row, so save and compare the tiers once after the last one
+    if (!unsaved) { unsaved = true; queueMicrotask(flush); }
+  }
+  function flush() {
+    if (!unsaved) return [];
+    saveLedger();
+    return announce();
   }
   const dropWorkout = (sets, workoutId) => { for (const k of Object.keys(sets)) if (sets[k].workoutId === workoutId) delete sets[k]; };
 
@@ -84,6 +113,7 @@ export function createRanks({ db, bus, profile }) {
     'training.set.logged': (env) => {
       const p = env.payload;
       const key = exerciseKey(p.exerciseName);
+      if (!p.backfill) flush();
       const beforeAll = p.backfill ? null : scores();
       const before = gainListeners.size ? beforeAll?.get(key)?.score ?? null : null;
       editLedger((sets) => {
@@ -91,7 +121,8 @@ export function createRanks({ db, bus, profile }) {
           workoutId: p.workoutId, exerciseId: p.exerciseId, name: p.exerciseName, setIndex: p.setIndex,
           reps: p.reps, weightKg: p.weightKg, date: /^\d{4}-\d{2}-\d{2}$/.test(p.date ?? '') ? p.date : localDay(new Date(env.ts)),
         };
-      });
+      }, { later: !!p.backfill });
+      if (p.backfill) return null;
       if (before !== null) {
         const now = scores().get(key);
         if (now && now.score > before && tierIndex(now.tier) === tierIndex(tiersDoc.get({})[key] ?? 'unranked')) {
@@ -100,16 +131,21 @@ export function createRanks({ db, bus, profile }) {
           for (const fn of [...gainListeners]) { try { fn(gain); } catch (err) { console.error('[ranks] listener failed', err); } }
         }
       }
-      return { live: !p.backfill, before: beforeAll };
+      return { liveKey: key, before: beforeAll };
     },
-    'training.set.unlogged': (env) => { editLedger((sets) => { delete sets[slotKey(env.payload)]; }); return { live: false }; },
-    'training.workout.discarded': (env) => { editLedger((sets) => dropWorkout(sets, env.payload.workoutId)); return { live: false }; },
-    'training.workout.deleted': (env) => { editLedger((sets) => dropWorkout(sets, env.payload.workoutId)); return { live: false }; },
-    'profile.updated': () => ({ live: false }),
-    'profile.bodyweight.logged': () => ({ live: false }),
-    'profile.bodyweight.removed': () => ({ live: false }),
+    'training.set.unlogged': (env) => { editLedger((sets) => { delete sets[slotKey(env.payload)]; }); return {}; },
+    'training.workout.discarded': (env) => { editLedger((sets) => dropWorkout(sets, env.payload.workoutId)); return {}; },
+    'training.workout.deleted': (env) => {
+      const later = !!env.payload.backfill;
+      editLedger((sets) => dropWorkout(sets, env.payload.workoutId), { later });
+      return later ? null : {};
+    },
+    'profile.updated': () => ({}),
+    'profile.bodyweight.logged': () => ({}),
+    'profile.bodyweight.removed': () => ({}),
   };
-  const offs = Object.entries(handlers).map(([type, fn]) => bus.on(type, (env) => announce(fn(env))));
+  // a handler answers what announce() needs, or null when flush() does it later
+  const offs = Object.entries(handlers).map(([type, fn]) => bus.on(type, (env) => { const a = fn(env); if (a) announce(a); }));
 
   return {
     view,
@@ -119,7 +155,7 @@ export function createRanks({ db, bus, profile }) {
      *  strength score of a ranked lift within its tier (a tier change goes to onChange instead). */
     onStronger(fn) { gainListeners.add(fn); return () => gainListeners.delete(fn); },
     /** Re-check tiers without an event (e.g. after a backup import); emits what changed. */
-    refresh: () => announce({ live: false }),
-    stop() { offs.forEach((off) => off()); listeners.clear(); gainListeners.clear(); },
+    refresh: () => [...flush(), ...announce()],
+    stop() { flush(); offs.forEach((off) => off()); listeners.clear(); gainListeners.clear(); },
   };
 }
