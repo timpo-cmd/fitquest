@@ -2,7 +2,7 @@
 
 Owner: Rank Developer. Code: `js/modules/ranks/` (`standards.js` thresholds, `logic.js` tiers + 1RM,
 `service.js` events → sets → ranks, `muscles.js` muscle map, `views.js` screen + rank-up, `detail.js` page of one exercise,
-`chart.js` its chart, `ranks.js` module). Tests: `tests/ranks.test.mjs`, `tests/rank-history.test.mjs`.
+`chart.js` its chart, `ranks.js` module). Tests: `tests/ranks.test.mjs`, `tests/rank-history.test.mjs`, `tests/progression.test.mjs`.
 Replaces the old gamification (XP, levels, badges, streaks, HUD, confetti/rockets), which is deleted.
 
 ## What the screen shows
@@ -25,6 +25,11 @@ Replaces the old gamification (XP, levels, badges, streaks, HUD, confetti/rocket
   the bodyweight changes; that is right. Date and value axis and the last value are always visible; a tap or the arrow keys
   (one Tab stop, Home/End) show any other day.
 - Everything on both pages comes from one `computeRanks()` result, so rank, chart and rank history cannot disagree.
+
+## Workout summary
+"Stronger" card in training's summary (hook `workoutSummary`, `summary.js`): ranked lifts whose best score of all workouts up to
+this one is higher than the best of the workouts before it, "495 → 528 (+33)", with the old and new tier if it changed. A lift
+without an earlier score shows "First score". It is only text: the rank-up screen still comes when the set is checked off.
 
 ## Tiers (`ranks.tier.changed` → `tier`)
 `unranked`, `bronze`, `silver`, `gold`, `platinum`, `diamond`, `master`, `grandmaster` (in this order; `up` compares

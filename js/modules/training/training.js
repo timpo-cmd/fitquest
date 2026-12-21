@@ -2,15 +2,17 @@
 // Contract: emits training.* events (docs/CONTRACT.md). Storage: ctx.db -> namespace "training".
 // Weights are stored and emitted in kg; display in ctx.settings.get().units.
 // Routes: training (plans) · training/plan/<id|new> · training/workout · training/history[/<id>] · training/progress[/<exerciseId>]
+//         training/finished/<id> (summary after "Finish workout") · training/summary/<id> (the same, from the history)
 
 import { createTraining } from './service.js';
 import { renderPlans, renderEditor } from './plans.js';
 import { renderWorkout } from './workout.js';
 import { renderHistory, renderDetail, renderProgress } from './review.js';
+import { renderSummary } from './summary.js';
 
 const ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 7v10M18 7v10M3 9v6M21 9v6M6 12h12"/></svg>';
 
-const FILES = ['logic.js', 'service.js', 'format.js', 'plans.js', 'picker.js', 'workout.js', 'review.js'];
+const FILES = ['logic.js', 'service.js', 'format.js', 'plans.js', 'picker.js', 'workout.js', 'review.js', 'suggest.js', 'summary.js'];
 let svc = null;
 let stopView = null; // timers of the workout view
 let offSettings = null;
@@ -39,6 +41,14 @@ export default {
     warmOfflineCache();
   },
 
+  /** Old browser entries can point to a workout that is finished or deleted by now: replace them, so "back" never ends there. */
+  redirect({ route, params: [view, id] }) {
+    if (route !== 'training') return null;
+    if (view === 'workout' && !svc.active()) return 'training';
+    if (['finished', 'summary', 'history'].includes(view) && id && !svc.workout(id)) return 'training/history';
+    return null;
+  },
+
   /** ctx.params holds sub-route parts, e.g. #/training/history/w-1 -> ['history', 'w-1']. */
   mount(root, ctx) {
     this.unmount(); // the shell does not unmount between sub-routes of the same module
@@ -51,6 +61,7 @@ export default {
       if (view === 'workout') { stopView = renderWorkout(root, ctx, svc); return; }
       if (view === 'plan' && id) { renderEditor(root, ctx, svc, id); return; }
       if (view === 'history' && id) { renderDetail(root, ctx, svc, id); return; }
+      if ((view === 'finished' || view === 'summary') && id) { renderSummary(root, ctx, svc, id, { justFinished: view === 'finished' }); return; }
 
       const tab = ['history', 'progress'].includes(view) ? view : 'plans';
       const running = svc.active();

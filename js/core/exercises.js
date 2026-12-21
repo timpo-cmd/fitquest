@@ -292,3 +292,14 @@ export function searchExercises(query, ownNames = []) {
     .map(({ name, entry }) => ({ name, entry }));
   return [...own.filter((o) => searchScore({ names: [words(o.name)], muscles: '' }, text) !== null), ...hits];
 }
+
+// Big leg lifts: the usual step is larger than for the rest.
+const BIG_STEPS = new Set(['Squat', 'Front squat', 'Hack squat', 'Deadlift', 'Sumo deadlift', 'Romanian deadlift', 'Leg press', 'Hip thrust'].map(exerciseIdFor));
+
+/** Smallest sensible weight increase of an exercise in the unit on screen (dumbbells: per dumbbell). */
+export function weightStep(name, units) {
+  const entry = matchExercise(name);
+  if (entry && BIG_STEPS.has(entry.id)) return units === 'lb' ? 10 : 5;
+  if (units === 'lb') return 5;
+  return entry?.load === 'dumbbell' ? 2 : 2.5;
+}

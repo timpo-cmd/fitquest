@@ -68,6 +68,11 @@ function contextFor(mod) {
     // profile: read-only for everyone; the profile module alone may save / log bodyweight.
     profile: mod.id === 'profile' ? profileService : profileView,
     slots: { fx: els.fx },
+    // Hook: every module may add a card to the summary of a finished workout (docs/CONTRACT.md)
+    workoutSummary: (info) => MODULES.flatMap((m) => {
+      try { return m.workoutSummary?.(contexts.get(m.id), info) ?? []; }
+      catch (err) { console.error(`[app] workout summary of "${m.id}" failed`, err); return []; }
+    }),
   };
 }
 

@@ -22,35 +22,69 @@ export const volumeOf = (sets) => round(sets.reduce((sum, s) => sum + s.weightKg
 const max = (list) => list.reduce((m, n) => Math.max(m, n), 0);
 
 /**
- * Personal records reached by `set`.
+ * Strength records of `sets` (one exercise in one workout) against `past` (all its sets of earlier workouts). The only
+ * calculation of records: chips in the running workout, history and summary all use it.
+ * Without an earlier session there is no baseline and therefore no record. Does not depend on the order of the sets.
+ *   weight: heavier than ever · e1rm: higher estimated 1RM than ever (each: the best set only)
+ *   reps:   more reps than ever with the heaviest weight lifted before. Many reps with a lighter weight (warm-up) are no
+ *           strength record; real progress there shows in the estimated 1RM. A heavier weight is a weight record.
+ * Returns [{ kind, value, previous, unit, weightKg, index }], index = position in `sets` of the set that holds the record.
+ * baseKg: see e1rm. One value for all sets, so gaining bodyweight alone is never a record.
+ */
+export function strengthRecords({ past, sets, baseKg = 0 }) {
+  if (!past.length || !sets.length) return [];
+  const records = [];
+  const add = (kind, index, value, previous, unit) => records.push({ kind, value, previous, unit, weightKg: sets[index].weightKg, index });
+  const best = (value) => sets.reduce((b, s, i) => (value(s) > value(sets[b]) + EPS ? i : b), 0);
+
+  const heaviest = best((s) => s.weightKg);
+  const pastWeight = max(past.map((s) => s.weightKg));
+  if (sets[heaviest].weightKg > pastWeight + EPS) add('weight', heaviest, sets[heaviest].weightKg, pastWeight, 'kg');
+
+  const est = (s) => e1rm(s.weightKg, s.reps, baseKg);
+  const strongest = best(est);
+  const pastEst = max(past.map(est));
+  if (pastEst > 0 && est(sets[strongest]) > pastEst + EPS) add('e1rm', strongest, est(sets[strongest]), pastEst, 'kg');
+
+  const atHeaviest = (s) => Math.abs(s.weightKg - pastWeight) <= EPS;
+  const most = best((s) => (atHeaviest(s) ? s.reps : 0));
+  const pastReps = max(past.filter(atHeaviest).map((s) => s.reps));
+  if (atHeaviest(sets[most]) && sets[most].reps > pastReps) add('reps', most, sets[most].reps, pastReps, 'reps');
+  return records;
+}
+
+/**
+ * Personal records reached by `set`: the strength records it holds now, and session volume.
  * history: one array of sets per earlier finished session of this exercise;
  * current: sets of this exercise already done in the running workout.
- * Without an earlier session there is no baseline and therefore no PR.
- * baseKg: see e1rm. One value for all sets, so gaining bodyweight alone is never a record.
  */
 export function detectPRs({ history, current, set, baseKg = 0 }) {
   const past = history.filter((sets) => sets.length);
   if (!past.length) return [];
-  const all = [...past.flat(), ...current];
-  const prs = [];
-  const add = (kind, value, previous, unit) => prs.push({ kind, value, previous, unit });
-
-  const bestWeight = max(all.map((s) => s.weightKg));
-  if (set.weightKg > bestWeight + EPS) add('weight', set.weightKg, bestWeight, 'kg');
-
-  const est = e1rm(set.weightKg, set.reps, baseKg);
-  const bestEst = max(all.map((s) => e1rm(s.weightKg, s.reps, baseKg)));
-  if (bestEst > 0 && est > bestEst + EPS) add('e1rm', est, bestEst, 'kg');
-
-  const comparable = all.filter((s) => s.weightKg >= set.weightKg - EPS);
-  const bestReps = max(comparable.map((s) => s.reps));
-  if (comparable.length && set.reps > bestReps) add('reps', set.reps, bestReps, 'reps');
-
+  const prs = strengthRecords({ past: past.flat(), sets: [...current, set], baseKg })
+    .filter((r) => r.index === current.length)
+    .map(({ index: _index, weightKg, ...pr }) => (pr.kind === 'reps' ? { ...pr, weightKg } : pr));
   const bestVolume = max(past.map(volumeOf));
   const before = volumeOf(current);
   const after = volumeOf([...current, set]);
-  if (bestVolume > 0 && before <= bestVolume + EPS && after > bestVolume + EPS) add('volume', after, bestVolume, 'kg');
+  if (bestVolume > 0 && before <= bestVolume + EPS && after > bestVolume + EPS) prs.push({ kind: 'volume', value: after, previous: bestVolume, unit: 'kg' });
   return prs;
+}
+
+/** Strength records of every finished workout: Map id → [{ exerciseId, exerciseName, kind, … }], in one pass over the history. */
+export function recordsByWorkout(workouts, baseOf = () => 0) {
+  const seen = new Map(); // exercise key → its different earlier sets
+  const out = new Map();
+  for (const w of chronological(workouts)) {
+    out.set(w.id, w.exercises.flatMap((ex) => strengthRecords({ past: [...(seen.get(keyOf(ex))?.values() ?? [])], sets: ex.sets, baseKg: baseOf(ex, w) })
+      .map(({ index: _index, ...r }) => ({ exerciseId: ex.exerciseId, exerciseName: ex.name, ...r }))));
+    for (const ex of w.exercises) {
+      const key = keyOf(ex);
+      if (!seen.has(key)) seen.set(key, new Map());
+      for (const set of ex.sets) seen.get(key).set(`${set.weightKg}|${set.reps}`, set);
+    }
+  }
+  return out;
 }
 
 const chronological = (workouts) => [...workouts].sort((a, b) => a.startedAt - b.startedAt);
@@ -80,6 +114,9 @@ export function exerciseSeries(workouts, key, baseOn = () => 0) {
   }));
 }
 
+/** Target reps of a planned exercise as text: "8" or "8–12". */
+export const repsText = (reps, repsMax) => (repsMax > reps ? `${reps}–${repsMax}` : String(reps));
+
 /** Human-readable problems of a plan draft; empty list = can be saved. */
 export function validatePlan(plan) {
   const errors = [];
@@ -99,6 +136,7 @@ export function validatePlan(plan) {
       seen.add(id);
       if (!int(ex.sets, 1) || ex.sets > 20) errors.push(`${label}: ${ex.name.trim()} needs 1–20 sets.`);
       if (!int(ex.reps, 1)) errors.push(`${label}: ${ex.name.trim()} needs at least 1 rep.`);
+      else if (ex.repsMax != null && !int(ex.repsMax, ex.reps)) errors.push(`${label}: ${ex.name.trim()}: “Reps up to” must be higher than Reps, or empty.`);
       if (!int(ex.restSec, 0)) errors.push(`${label}: rest must be 0 seconds or more.`);
     }
   });

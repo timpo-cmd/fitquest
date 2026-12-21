@@ -2,8 +2,7 @@
 import { matchExercise } from '../../core/exercises.js';
 import { exerciseSeries, keyOf, toDisplayWeight, volumeOf } from './logic.js';
 import { formatters, PR_LABELS } from './format.js';
-// Trophies only for strength records (weight, reps, 1RM), not for session volume, which grows by just doing more sets.
-const strengthPRs = (w) => (w.prs ?? []).filter((p) => p.kind !== 'volume');
+import { recordList } from './summary.js';
 
 /** Detail page of an exercise in the ranks module (docs/CONTRACT.md, addresses for other modules). */
 const detailHref = (ex) => `#/progress/${encodeURIComponent(keyOf(ex))}`;
@@ -16,9 +15,11 @@ export function renderHistory(box, ctx, svc) {
     box.append(ui.card({}, ui.emptyState({ title: 'No workouts yet', text: 'Finished workouts show up here.' })));
     return;
   }
+  const records = svc.records();
+  const trophies = (w) => (records.get(w.id)?.length ? ` · 🏆 ${records.get(w.id).length}` : '');
   box.append(ui.card({}, ui.list(list.map((w) => ui.listItem({
     title: `${w.dayName} · ${f.day(w.date)}`,
-    meta: `${w.setCount} sets · ${f.volume(w.volumeKg)} · ${ui.fmtDuration(w.durationSec)}${strengthPRs(w).length ? ` · 🏆 ${strengthPRs(w).length}` : ''}`,
+    meta: `${w.setCount} sets · ${f.volume(w.volumeKg)} · ${ui.fmtDuration(w.durationSec)}${trophies(w)}`,
     trail: ui.button({ label: 'View', size: 'sm', ariaLabel: `View ${w.dayName} ${w.date}`, onClick: () => ctx.navigate(`training/history/${w.id}`) }),
   })))));
 }
@@ -28,6 +29,7 @@ export function renderDetail(root, ctx, svc, id) {
   const f = formatters(ctx);
   const w = svc.workout(id);
   if (!w) { ctx.navigate('training/history'); return; }
+  const records = svc.records().get(w.id) ?? [];
   root.append(
     ui.screenHead({ title: w.dayName, subtitle: `${w.planName} · ${f.day(w.date)}`,
       actions: ui.button({ label: 'Back', size: 'sm', variant: 'ghost', onClick: () => ctx.navigate('training/history') }) }),
@@ -35,8 +37,8 @@ export function renderDetail(root, ctx, svc, id) {
       ui.stat({ label: 'Duration', value: ui.fmtDuration(w.durationSec) }),
       ui.stat({ label: 'Sets', value: String(w.setCount) }),
       ui.stat({ label: 'Volume', value: ui.fmt(toDisplayWeight(w.volumeKg, f.units)), unit: f.units }))),
-    strengthPRs(w).length ? ui.card({ title: '🏆 Personal records' },
-      ui.list(strengthPRs(w).map((p) => ui.listItem({ title: p.exerciseName, meta: f.pr(p) })))) : '',
+    ui.button({ label: 'Summary', block: true, onClick: () => ctx.navigate(`training/summary/${w.id}`) }),
+    records.length ? ui.card({ title: '🏆 Personal records' }, recordList(ui, f, records)) : '',
     ...w.exercises.map((ex) => ui.card({
       title: ui.h('a', { class: 'training-link', href: detailHref(ex) }, ex.name), subtitle: f.volume(volumeOf(ex.sets)),
       actions: ui.h('a', { class: 'fq-btn fq-btn--sm fq-btn--ghost', href: detailHref(ex), 'aria-label': `Details of ${ex.name}` }, 'Details'),

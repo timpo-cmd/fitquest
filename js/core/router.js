@@ -39,6 +39,7 @@ export function followRedirects(start, redirect, routes, defaultRoute) {
 export function createRouter({ routes, defaultRoute, onChange, redirect = null }) {
   const scrolls = new Map(); // entry number → scroll position when it was left (until the page is reloaded)
   let here = null; // number of the entry on screen
+  let shown = null; // address on screen
   let leaving = false; // back() was called and the browser has not moved yet: a double tap goes back once
   if (history.scrollRestoration) history.scrollRestoration = 'manual';
 
@@ -61,9 +62,16 @@ export function createRouter({ routes, defaultRoute, onChange, redirect = null }
     const scrollY = arrive();
     const { route, params, redirected } = followRedirects(parseHash(location.hash, defaultRoute), redirect, routes, defaultRoute);
     if (redirected) history.replaceState({ fq: here }, '', '#/' + [route, ...params].map(encodeURIComponent).join('/'));
+    shown = location.hash;
     onChange({ route, params, scrollY });
   };
   window.addEventListener('hashchange', resolve);
+  // the browser can bring back a frozen page as it was when it was left (e.g. a workout that is finished by now): draw it anew
+  window.addEventListener('pageshow', (e) => { if (e.persisted) resolve(); });
+  // back to an entry with the same address (a replaced one): no hashchange, only the number is another
+  window.addEventListener('popstate', () => {
+    if (location.hash === shown && Number.isInteger(history.state?.fq)) { here = history.state.fq; leaving = false; }
+  });
   return {
     start: resolve,
     navigate(path, { replace = false } = {}) {

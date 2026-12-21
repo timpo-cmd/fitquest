@@ -1,6 +1,6 @@
 // Workout mode: set logging with previous-session reference and rest timer. Owner: Training Developer.
 import { matchExercise } from '../../core/exercises.js';
-import { fromDisplayWeight, toDisplayWeight } from './logic.js';
+import { fromDisplayWeight, repsText, toDisplayWeight } from './logic.js';
 import { formatters, PR_LABELS } from './format.js';
 
 // What to type into the weight field, where it is not simply the weight on the bar.
@@ -9,8 +9,10 @@ const LOAD_HINTS = { dumbbell: 'Weight per dumbbell', bodyweight: 'Added weight 
 /** Renders the running workout into root. Returns a cleanup function (stops the clock). */
 export function renderWorkout(root, ctx, svc) {
   const { ui } = ctx;
-  if (!svc.active()) { ctx.navigate('training'); return () => {}; }
+  if (!svc.active()) return () => {}; // the module's redirect() leads to the plans
   const f = formatters(ctx);
+  // from finished workouts only, so it stays the same while this one is running
+  const suggestions = svc.active().exercises.map((_, i) => svc.suggestion(i, f.units));
 
   const clock = ui.h('p', {});
   const restTime = ui.h('strong', { class: 'training-rest__time' });
@@ -89,18 +91,35 @@ export function renderWorkout(root, ctx, svc) {
       prs.length ? ui.h('div', { class: 'training-set__ref' }, prs.map((p) => ui.chip(`🏆 ${PR_LABELS[p.kind]}`, { accent: true }))) : null);
   }
 
+  /** "Today 45 kg × 8", what it is based on and why; "Use" fills it into the open sets nobody typed into. */
+  function suggestionBox(ex, exIndex) {
+    const s = suggestions[exIndex];
+    if (!s) return null;
+    const use = svc.canApply(exIndex, s.sets) ? ui.button({ label: 'Use', size: 'sm', ariaLabel: `Use suggestion for ${ex.name}`, onClick: () => {
+      if (!svc.applySuggestion(exIndex, s.sets)) ui.toast('Your own values stay as they are.');
+      render();
+    } }) : null;
+    return ui.h('div', { class: 'training-suggest' },
+      ui.h('div', { class: 'training-suggest__text' },
+        ui.h('strong', {}, `Today ${f.setList(s.sets, ex.name)}`),
+        ui.h('span', {}, `${s.date ? `On ${f.day(s.date)}` : 'Last time'} ${f.setList(s.last, ex.name)}`),
+        ui.h('span', {}, s.reason)),
+      use);
+  }
+
   function render() {
     const a = svc.active();
-    const prs = svc.activePRs();
+    const prs = svc.activeRecords();
     ui.clear(body);
     a.exercises.forEach((ex, exIndex) => {
       const hint = LOAD_HINTS[matchExercise(ex.name)?.load];
-      body.append(ui.card({ title: ex.name, subtitle: `Target ${ex.targetSets}×${ex.targetReps} · rest ${ex.restSec}s`, class: 'training-ex' },
+      body.append(ui.card({ title: ex.name, subtitle: `Target ${ex.targetSets}×${repsText(ex.targetReps, ex.targetRepsMax)} · rest ${ex.restSec}s`, class: 'training-ex' },
+        suggestionBox(ex, exIndex),
         hint ? ui.h('p', { class: 'training-hint' }, hint) : null,
         ui.h('div', { class: 'training-set training-set--head', 'aria-hidden': 'true' },
           ui.h('span', {}, 'Set'), ui.h('span', {}, 'Previous'), ui.h('span', {}, f.units), ui.h('span', {}, 'Reps'), ui.h('span', {}, '✓')),
         ex.sets.map((set, setIndex) => setRow(a, ex, exIndex, set, setIndex,
-          prs.filter((p) => p.exerciseId === ex.exerciseId && p.setIndex === setIndex && p.kind !== 'volume'))),
+          prs.filter((p) => p.exerciseId === ex.exerciseId && p.setIndex === setIndex))),
         ui.h('div', { class: 'fq-row' },
           ui.button({ label: '− Set', size: 'sm', variant: 'ghost', ariaLabel: `Remove last set of ${ex.name}`,
             disabled: ex.sets.length < 2 || ex.sets.at(-1).done, onClick: () => { svc.removeSet(exIndex); render(); } }),
@@ -113,8 +132,8 @@ export function renderWorkout(root, ctx, svc) {
       ui.button({ label: 'Finish workout', variant: 'primary', block: true, disabled: !done.length, onClick: async () => {
         if (done.length < total && !await ui.confirmDialog({ title: 'Finish workout?', text: `${total - done.length} sets are not checked off and will not be saved.`, confirmLabel: 'Finish' })) return;
         const record = svc.finishWorkout();
-        ui.toast('Workout saved', { variant: 'success' });
-        ctx.navigate(`training/history/${record.id}`);
+        // replace: the way back must not lead into the finished workout
+        ctx.navigate(`training/finished/${record.id}`, { replace: true });
       } }),
       ui.button({ label: 'Discard workout', variant: 'danger', block: true, onClick: async () => {
         if (!await ui.confirmDialog({ title: 'Discard workout?', text: 'The sets of this workout are deleted.', confirmLabel: 'Discard', danger: true })) return;

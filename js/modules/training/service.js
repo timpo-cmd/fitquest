@@ -1,11 +1,13 @@
 // Training data operations + event emission (no DOM). Owner: Rank Developer (was Training Developer).
 // Storage (namespace "training"): collections `plans`, `workouts` (finished); docs `activeWorkout`, `announced` (device-local).
-// PRs are derived from the workout history, there is no separate records collection.
+// Records are calculated from the workout history when they are shown (records, activeRecords), so deleting an old set corrects
+// them everywhere. The `prs` stored in a finished workout are only kept for older versions of the app and are not shown.
 
-import { matchExercise } from '../../core/exercises.js';
+import { matchExercise, weightStep } from '../../core/exercises.js';
 import { newId } from '../../core/storage.js';
 import { todayKey } from '../../core/ui.js';
-import { detectPRs, exerciseIdFor, keyOf, previousSets, sessionsOf, validatePlan, volumeOf } from './logic.js';
+import { detectPRs, exerciseIdFor, keyOf, previousSets, recordsByWorkout, sessionsOf, strengthRecords, validatePlan, volumeOf } from './logic.js';
+import { suggestSets } from './suggest.js';
 
 /** What a finished workout consists of; a changed value means its sets have to be announced again. */
 const signatureOf = (w) => (w.exercises ?? [])
@@ -77,6 +79,53 @@ export function createTraining({ db, bus, now = () => Date.now(), bodyweightOn =
     });
   }
 
+  /** The strength records the checked sets of the running workout hold right now, with the slot of the set: what the summary will show. */
+  function activeRecords() {
+    const a = active();
+    if (!a) return [];
+    const finished = workoutsCol.all();
+    const date = todayKey(new Date(a.startedAt));
+    return a.exercises.flatMap((ex) => {
+      const done = ex.sets.filter((s) => s.done);
+      return strengthRecords({ past: sessionsOf(finished, keyOf(ex)).flatMap((s) => s.sets), sets: done, baseKg: baseKg(ex.name, date) })
+        .map(({ index, ...r }) => ({ exerciseId: ex.exerciseId, exerciseName: ex.name, setIndex: ex.sets.indexOf(done[index]), ...r }));
+    });
+  }
+  /** Map workout id → its strength records, in slot order of the sets. */
+  const records = () => recordsByWorkout(workoutsCol.all(), (ex, w) => baseKg(ex.name, w.date));
+
+  /** An open set still shows what the app filled in: the user has neither typed into it nor picked "Previous". */
+  function untouched(a, ex, set, i) {
+    if (set.done || set.typed) return false;
+    if (a.tracksTyped || set.carried) return true;
+    const ref = ex.previous[i] ?? ex.previous.at(-1); // started before this version: compare with what was filled in
+    return (set.weightKg ?? null) === (ref?.weightKg ?? null) && set.reps === (ref?.reps ?? ex.targetReps);
+  }
+
+  /**
+   * What to lift today in an exercise of the running workout, or null: { sets, last, reason, date }.
+   * Based on the last workouts with the same target: one whose plan day asks for other reps (heavy and light day) is
+   * skipped. date = day of that workout if it is not the one in the "Previous" column.
+   */
+  function suggestion(exIndex, units = 'kg') {
+    const a = active();
+    const ex = a?.exercises[exIndex];
+    if (!ex) return null;
+    const key = keyOf(ex);
+    const all = sessionsOf(workoutsCol.all(), key);
+    const sameTarget = all.filter(({ workout: w }) => {
+      if (w.planId === a.planId && w.dayId === a.dayId) return true;
+      const planned = plansCol.get(w.planId)?.days.find((d) => d.id === w.dayId)?.exercises.find((e) => keyOf(e) === key);
+      return !planned || (planned.reps === ex.targetReps && (planned.repsMax ?? null) === (ex.targetRepsMax ?? null));
+    });
+    const found = suggestSets({
+      sessions: sameTarget.map((s) => s.sets), targetSets: ex.targetSets, reps: ex.targetReps, repsMax: ex.targetRepsMax ?? null,
+      load: matchExercise(ex.name)?.load ?? null, step: { size: weightStep(ex.name, units), units },
+    });
+    const base = sameTarget.at(-1)?.workout;
+    return found && { ...found, date: base.id === all.at(-1).workout.id ? null : base.date };
+  }
+
   const prKey = (a, pr) => {
     const ex = a.exercises.find((e) => e.exerciseId === pr.exerciseId);
     return `${pr.exerciseId}:${pr.kind}${pr.kind === 'reps' ? `:${ex.sets[pr.setIndex]?.weightKg}` : ''}`;
@@ -120,6 +169,9 @@ export function createTraining({ db, bus, now = () => Date.now(), bodyweightOn =
     workouts,
     active,
     activePRs,
+    activeRecords,
+    records,
+    suggestion,
     baseKg,
     /** Names of all exercises in plans and history (for the search: own exercises are found again). */
     exerciseNames: () => [...plansCol.all().flatMap((p) => p.days), ...workoutsCol.all()].flatMap((x) => x.exercises.map((e) => e.name)),
@@ -136,7 +188,8 @@ export function createTraining({ db, bus, now = () => Date.now(), bodyweightOn =
           id: d.id ?? newId('day'),
           name: d.name.trim(),
           exercises: d.exercises.map((e) => ({
-            exerciseId: exerciseIdFor(e.name), name: e.name.trim(), sets: e.sets, reps: e.reps, restSec: e.restSec,
+            exerciseId: exerciseIdFor(e.name), name: e.name.trim(), sets: e.sets, reps: e.reps,
+            ...(e.repsMax > e.reps ? { repsMax: e.repsMax } : {}), restSec: e.restSec,
           })),
         })),
       });
@@ -210,11 +263,12 @@ export function createTraining({ db, bus, now = () => Date.now(), bodyweightOn =
       const finished = workoutsCol.all();
       const a = {
         workoutId: newId('w'), planId, dayId, planName: plan.name, dayName: day.name, startedAt: now(),
-        restEndsAt: null, restTotalSec: 0, loggedSlots: [], prLog: [],
+        restEndsAt: null, restTotalSec: 0, loggedSlots: [], prLog: [], tracksTyped: true,
         exercises: day.exercises.map((e) => {
           const previous = previousSets(finished, keyOf(e));
           return {
-            exerciseId: e.exerciseId, name: e.name, restSec: e.restSec, targetSets: e.sets, targetReps: e.reps, previous,
+            exerciseId: e.exerciseId, name: e.name, restSec: e.restSec, targetSets: e.sets, targetReps: e.reps,
+            ...(e.repsMax ? { targetRepsMax: e.repsMax } : {}), previous,
             sets: Array.from({ length: e.sets }, (_, i) => {
               const ref = previous[i] ?? previous.at(-1);
               return { reps: ref?.reps ?? e.reps, weightKg: ref?.weightKg ?? null, done: false };
@@ -227,7 +281,7 @@ export function createTraining({ db, bus, now = () => Date.now(), bodyweightOn =
       return a;
     },
 
-    /** Remember typed values of an open set, so they survive a reload. */
+    /** Remember typed values of an open set, so they survive a reload (and are never replaced by a suggestion). */
     setDraft(exIndex, setIndex, { weightKg, reps }) {
       mutate((a) => {
         const { set } = slot(a, exIndex, setIndex);
@@ -235,6 +289,31 @@ export function createTraining({ db, bus, now = () => Date.now(), bodyweightOn =
         // a typed weight is the user's own: it no longer follows the sets above (see logSet)
         if (Math.abs((weightKg ?? -1) - (set.weightKg ?? -1)) > 0.01) delete set.carried;
         Object.assign(set, { weightKg, reps });
+        if (weightKg == null && reps == null) delete set.typed; else set.typed = true;
+      });
+    },
+
+    /** Would applySuggestion change anything? */
+    canApply(exIndex, sets) {
+      const a = active();
+      const ex = a?.exercises[exIndex];
+      return !!ex && ex.sets.some((set, i) => {
+        const to = sets[i] ?? sets.at(-1);
+        return untouched(a, ex, set, i) && (set.weightKg !== to.weightKg || set.reps !== to.reps);
+      });
+    },
+
+    /** Fills suggested values into the open sets the user has not typed into. Returns how many were filled. */
+    applySuggestion(exIndex, sets) {
+      return mutate((a) => {
+        const ex = a.exercises[exIndex];
+        const open = ex.sets.filter((set, i) => untouched(a, ex, set, i));
+        for (const set of open) {
+          const { weightKg, reps } = sets[ex.sets.indexOf(set)] ?? sets.at(-1);
+          Object.assign(set, { weightKg, reps });
+          delete set.carried;
+        }
+        return open.length;
       });
     },
 

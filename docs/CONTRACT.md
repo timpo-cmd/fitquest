@@ -24,6 +24,7 @@ export default {
   tab: false,              // route without a tab in the tab bar (default: tab shown)
   redirect({ route, params }, ctx) {}, // before every screen: return 'path' to send the user elsewhere
                            //   (e.g. onboarding 'profile/setup'), null to let it through; max 3 hops
+  workoutSummary(ctx, { workoutId, earlier }) {}, // Node | null: a card in the summary of a finished workout; earlier = Set of the ids of the workouts before it
   settings(ctx, { close }) {}, // Node | null shown at the top of the Settings sheet (module order); close() closes it
 };
 ```
@@ -48,6 +49,7 @@ The storage namespace `gamification` of the removed module stays valid only so t
 | `ctx.profile` | shared profile (see 3a). Every module: `get(), isComplete(), ageOn(date?), bodyweightLog(), latestBodyweight(), bodyweightOn(date)` (frozen, read-only). The **profile** module additionally gets `save(patch)`, `logBodyweight(kg, { date?, source? })`, `removeBodyweight(date)` |
 | `ctx.navigate(path)` | e.g. `ctx.navigate('training/workout/w-1')` |
 | `ctx.back(fallback)` | to the screen (and scroll position) this one was opened from; `fallback` = route if there is none (direct link) |
+| `ctx.workoutSummary({ workoutId, earlier })` | cards all modules add to the summary of a workout (their `workoutSummary` hook), `Node[]` |
 | `ctx.settings` | `get() → { units: 'kg'\|'lb', reducedMotion: 'system'\|'on'\|'off' }`, `motionAllowed() → bool` |
 | `ctx.slots` | `fx` (full-screen overlay, pointer-events none; **ranks only**, e.g. a short rank-up highlight). The header HUD slot is gone. |
 | `ctx.params` | only in `mount`: route parts after the module route |
@@ -102,7 +104,7 @@ Types: `string`, `number` (finite), `int` (integer ≥ 0), `date` (YYYY-MM-DD), 
 | `training.workout.finished` | `workoutId: string`, `planId?, dayId?: string`, `startedAt, finishedAt: ts`, `durationSec, exerciseCount, setCount: int`, `volumeKg: number` (Σ reps×kg) | workout finished (not on discard) |
 | `training.workout.discarded` | `workoutId: string` | running workout discarded: all its sets and PRs never happened |
 | `training.workout.deleted` | `workoutId: string` | finished workout deleted from history |
-| `training.pr.set` | `exerciseId, exerciseName: string`, `kind: enum:weight\|reps\|e1rm\|volume`, `value: number`, `previous?: number`, `unit: enum:kg\|reps`, `workoutId: string`, `setIndex?: int` (set that made the record) | new personal record; emit during the workout (right after the set) so effects show at once. First-ever set of an exercise is **not** a PR (no `previous`). |
+| `training.pr.set` | `exerciseId, exerciseName: string`, `kind: enum:weight\|reps\|e1rm\|volume`, `value: number`, `previous?: number`, `unit: enum:kg\|reps`, `workoutId: string`, `setIndex?: int` (set that made the record), for `reps` also `weightKg` | new personal record; emit during the workout (right after the set) so effects show at once. First-ever set of an exercise is **not** a PR (no `previous`). |
 
 ### ranks (emitted by Ranks)
 | Event | Payload | When |
@@ -148,13 +150,30 @@ typed and the raw `exerciseId` of that name. To put data of one exercise togethe
 "Bankdrücken" and "Bench press" share the key `ex-bench-press`. Names the library does not know are own exercises (key = raw id).
 Do not rename or remove an entry without keeping its old name as an alias.
 
+### 3c. Suggestion for today's sets and strength records (training, calculated, nothing stored)
+`js/modules/training/suggest.js`, compared set by set with the last workout that had the same target (a workout whose plan day
+asks for other reps is skipped). Target = `reps`, with a range `reps`–`repsMax`.
+1. No such workout: no suggestion.
+2. All sets planned today were done and reached the target (range: its upper end): one step more weight, reps from `reps`.
+   Pull-ups/dips without added weight start with one step; other exercises without weight get one more rep.
+3. Twice in a row at the same weight at least half of the sets missed `reps` by 2 or more: 10 % less, rounded to the step, at
+   least one step, never below 0.
+4. Otherwise the same weight and one rep more per set, up to the target. Fewer sets than planned: never more weight.
+
+Steps (`weightStep` in `js/core/exercises.js`): 2.5 kg / 5 lb; dumbbells 2 kg / 5 lb per dumbbell; squat, front and hack squat,
+deadlifts, leg press, hip thrust 5 kg / 10 lb. "Use" fills only open sets the user has not typed into (`typed` in `activeWorkout`).
+
+Strength records: `strengthRecords()` in `js/modules/training/logic.js` is the only calculation (chips in the workout, history,
+summary). Most reps counts only with the heaviest weight lifted before (heavier = weight record), so many light reps are no record.
+The `prs` stored in a workout are kept for older app versions and are not shown.
+
 ### Suggested collections (owners may refine; document changes in their handover)
 | Namespace | Name | Kind | Content |
 |---|---|---|---|
 | nutrition | `goals` | doc | `{ calories, protein, carbs, fat }` |
 | nutrition | `entries` | collection | `{ date, mealGroup, name, calories, protein, carbs, fat, foodId?, servings }` |
 | nutrition | `foods` | collection | favorites / recent foods `{ name, per: {calories,…}, favorite, lastUsedAt }` |
-| training | `plans` | collection | `{ name, days: [{ id, name, exercises: [{ exerciseId, name, sets, reps, restSec }] }] }` |
+| training | `plans` | collection | `{ name, days: [{ id, name, exercises: [{ exerciseId, name, sets, reps, repsMax?, restSec }] }] }` (`repsMax` = upper end of a rep range; missing = fixed number) |
 | training | `workouts` | collection | `{ planId, dayId, startedAt, finishedAt, sets: [{ exerciseId, setIndex, reps, weightKg }] }` |
 | training | `records` | collection | `{ id: exerciseId, bestWeightKg, bestE1rm, bestReps, … }` |
 | training | `activeWorkout` | doc, local | in-progress workout + rest timer end |

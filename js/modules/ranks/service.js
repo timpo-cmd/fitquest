@@ -147,8 +147,30 @@ export function createRanks({ db, bus, profile }) {
   // a handler answers what announce() needs, or null when flush() does it later
   const offs = Object.entries(handlers).map(([type, fn]) => bus.on(type, (env) => { const a = fn(env); if (a) announce(a); }));
 
+  /**
+   * Ranked lifts whose strength score rose in a finished workout: [{ exerciseId, name, previousScore, score, previousTier, tier }],
+   * biggest gain first, lifts without an earlier score (previousScore null) last. earlier = ids of the workouts before it.
+   * Same calculation as view(), once without and once with the sets of the workout.
+   */
+  function gainsOf(workoutId, earlier) {
+    const all = Object.values(ledger().sets);
+    const keyOf = (s) => (s.name ? exerciseKey(s.name) : s.exerciseId);
+    const own = all.filter((s) => s.workoutId === workoutId);
+    const keys = new Set(own.map(keyOf));
+    const before = all.filter((s) => earlier.has(s.workoutId) && keys.has(keyOf(s)));
+    const log = profile.bodyweightLog();
+    const ranksOf = (sets) => computeRanks({ sets, sex: profile.get()?.sex ?? null, bodyweightOn: bodyweightLookup(log), latestBodyweight: () => log.at(-1) ?? null }).exercises;
+    const old = new Map(ranksOf(before).map((e) => [e.exerciseId, e]));
+    return ranksOf([...before, ...own])
+      .map((e) => ({ exerciseId: e.exerciseId, name: e.name, previousScore: old.get(e.exerciseId)?.score ?? null, score: e.score,
+        previousTier: old.get(e.exerciseId)?.tier ?? 'unranked', tier: e.tier }))
+      .filter((g) => g.score !== null && (g.previousScore === null || g.score > g.previousScore))
+      .sort((a, b) => (a.previousScore === null) - (b.previousScore === null) || (b.score - b.previousScore) - (a.score - a.previousScore));
+  }
+
   return {
     view,
+    gainsOf,
     /** fn({ exerciseId, exerciseName, tier, previousTier, up, live }) for every tier change; live = caused by a set just checked off. */
     onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     /** fn({ exerciseId, exerciseName, tier, score, gain, nextTier, kgToNext }) when a set just checked off raised the

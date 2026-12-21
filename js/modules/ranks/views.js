@@ -69,7 +69,7 @@ function overallCard(ctx, overall) {
 }
 
 /** Address of the detail page of an exercise (exercise = its key, exerciseKey(name)). */
-const detailHref = (exerciseId) => `#/progress/${encodeURIComponent(exerciseId)}`;
+export const detailHref = (exerciseId) => `#/progress/${encodeURIComponent(exerciseId)}`;
 
 /** Emblem, name, tier and score of an exercise. href: the whole head is a link (Ranks tab). */
 export function exerciseHead(ctx, e, { href = null } = {}) {
@@ -99,10 +99,15 @@ export function rankLine(ctx, e) {
   return tierProgress(ui, `+${w.kg(e.kgToNext)} to ${next.label} (1RM ${w.kg(e.nextTargetKg)})`, e.progress, next.id);
 }
 
+/** Old → new tier as two pills. */
+export function tierPath(ui, from, to) {
+  const pill = (id) => ui.h('span', { class: ['ranks-ex__tier', `ranks-tier--${id}`] }, tierLabel(id));
+  return ui.h('span', { class: 'ranks-ups__path' }, pill(from), ui.h('span', { class: 'ranks-rankup__arrow', role: 'img', 'aria-label': 'to' }, '→'), pill(to));
+}
+
 /** Rank-ups, newest first: date, old → new tier; with the exercise (as a link) where several are mixed. */
 export function rankUpList(ctx, ups, { names = false } = {}) {
   const { ui } = ctx;
-  const pill = (id) => ui.h('span', { class: ['ranks-ex__tier', `ranks-tier--${id}`] }, tierLabel(id));
   return ui.h('ol', { class: 'ranks-ups' }, ups.map((u) => {
     const text = [
       ui.h('span', { class: 'ranks-ups__dot', 'aria-hidden': 'true' }),
@@ -110,7 +115,7 @@ export function rankUpList(ctx, ups, { names = false } = {}) {
         ui.h('span', { class: 'ranks-ups__main' },
           names ? ui.h('span', { class: 'ranks-ups__name' }, u.name) : null,
           ui.h('span', { class: 'ranks-ups__date' }, ui.fmtDate(u.date, DAY))),
-        ui.h('span', { class: 'ranks-ups__path' }, pill(u.previousTier), ui.h('span', { class: 'ranks-rankup__arrow', role: 'img', 'aria-label': 'to' }, '→'), pill(u.tier)))];
+        tierPath(ui, u.previousTier, u.tier))];
     return ui.h('li', { class: `ranks-tier--${u.tier}` }, names
       ? ui.h('a', { class: 'ranks-ups__row', href: detailHref(u.exerciseId) }, text)
       : ui.h('div', { class: 'ranks-ups__row' }, text));

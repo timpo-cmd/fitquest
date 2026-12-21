@@ -11,6 +11,8 @@
 .training-ex-edit__head { display: flex; align-items: flex-end; gap: var(--fq-s2); }
 .training-ex-edit__head .fq-field { flex: 1; }
 .training-grid-3 { --cols: 3; }
+.training-grid-plan { --cols: 4; }
+@media (max-width: 480px) { .training-grid-plan { --cols: 2; } }
 
 .training-ex-edit__info { margin: 0; color: var(--fq-text-muted); font-size: var(--fq-fs-xs); overflow-wrap: anywhere; }
 .training-ex-edit__head .fq-field { min-width: 0; }
@@ -40,6 +42,10 @@
 }
 .training-rest[hidden] { display: none; }
 .training-rest__time { flex: 1; font-size: var(--fq-fs-xl); font-variant-numeric: tabular-nums; }
+/* suggestion for today: a quiet box above the sets */
+.training-suggest { display: flex; align-items: center; gap: var(--fq-s3); margin: 0 0 var(--fq-s2); padding: var(--fq-s2) var(--fq-s3); border-radius: var(--fq-r-md); background: var(--fq-surface-2); }
+.training-suggest__text { flex: 1; min-width: 0; display: grid; gap: 2px; color: var(--fq-text-muted); font-size: var(--fq-fs-xs); font-variant-numeric: tabular-nums; }
+.training-suggest__text strong { color: var(--fq-text); font-size: var(--fq-fs-md); }
 /* set table: Set | Previous | weight | reps | ✓ – one line per set, done sets tinted */
 .training-ex .fq-card__head { margin-bottom: var(--fq-s2); }
 .training-set {

@@ -33,8 +33,9 @@ test('equal or weaker set is no PR', () => {
   assert.deepEqual(detectPRs({ history: [[s(80, 8), s(80, 8)]], current: [], set: s(60, 8) }), []);
 });
 
-test('more reps than ever at this weight or heavier is a reps PR', () => {
-  const prs = detectPRs({ history: [[s(100, 3), s(80, 8)]], current: [], set: s(80, 9) });
+test('more reps than ever with the heaviest weight is a reps PR, with a lighter one it is not', () => {
+  assert.deepEqual(kinds(detectPRs({ history: [[s(100, 3), s(80, 8)]], current: [], set: s(80, 9) })), []);
+  const prs = detectPRs({ history: [[s(60, 12), s(80, 8)]], current: [], set: s(80, 9) });
   const r = prs.find((p) => p.kind === 'reps');
   assert.deepEqual([r.value, r.previous, r.unit], [9, 8, 'reps']);
   assert.ok(!kinds(prs).includes('weight'));

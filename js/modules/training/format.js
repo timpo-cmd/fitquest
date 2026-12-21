@@ -15,7 +15,22 @@ export function formatters(ctx) {
     if (matchExercise(name)?.load !== 'bodyweight') return `${weight(s.weightKg)} × ${s.reps}`;
     return `${s.weightKg > 0 ? `+${weight(s.weightKg)}` : 'bodyweight'} × ${s.reps}`;
   };
-  const prValue = (pr, v) => (pr.unit === 'reps' ? `${v} reps` : pr.kind === 'volume' ? volume(v) : weight(v));
-  const pr = (p) => `${PR_LABELS[p.kind]}: ${prValue(p, p.value)} (before ${prValue(p, p.previous)})`;
-  return { units, weight, volume, day, set, pr };
+  /** Logged weight of an exercise: "40 kg", for pull-ups and dips "+10 kg" / "bodyweight". */
+  const load = (kg, name) => (matchExercise(name)?.load !== 'bodyweight' ? weight(kg) : kg > 0 ? `+${weight(kg)}` : 'bodyweight');
+  /** A strength record as text, e.g. "Most reps: 10 reps at 40 kg (before 8)". */
+  const pr = (p) => {
+    const value = (v) => (p.kind === 'weight' ? load(v, p.exerciseName) : weight(v));
+    if (p.kind === 'reps') return `${PR_LABELS.reps}: ${p.value} ${p.value === 1 ? 'rep' : 'reps'} at ${load(p.weightKg, p.exerciseName)} (before ${p.previous})`;
+    const note = p.kind === 'e1rm' && matchExercise(p.exerciseName)?.load === 'bodyweight' ? ' incl. bodyweight' : '';
+    return `${PR_LABELS[p.kind]}${note}: ${value(p.value)} (before ${value(p.previous)})`;
+  };
+  /** Several sets in short: "45 kg × 8", "42.5 kg × 8, 8, 7", "+10 kg × 8 · bodyweight × 8, 8". */
+  const setList = (sets, name) => {
+    const groups = [];
+    for (const s of sets) {
+      if (groups.at(-1)?.weightKg === s.weightKg) groups.at(-1).reps.push(s.reps); else groups.push({ weightKg: s.weightKg, reps: [s.reps] });
+    }
+    return groups.map((g) => `${load(g.weightKg, name)} × ${g.reps.every((r) => r === g.reps[0]) ? g.reps[0] : g.reps.join(', ')}`).join(' · ');
+  };
+  return { units, weight, volume, day, set, setList, pr };
 }

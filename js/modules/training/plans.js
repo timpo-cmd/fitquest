@@ -2,6 +2,7 @@
 
 import { matchExercise, muscleText } from '../../core/exercises.js';
 import { openPicker } from './picker.js';
+import { repsText } from './logic.js';
 
 const newExercise = (name) => ({ name, sets: 3, reps: 8, restSec: 90 });
 
@@ -29,7 +30,7 @@ export function renderPlans(box, ctx, svc) {
       actions: ui.button({ label: 'Edit', size: 'sm', variant: 'ghost', ariaLabel: `Edit plan ${plan.name}`, onClick: () => ctx.navigate(`training/plan/${plan.id}`) }),
     }, ui.list(plan.days.map((day) => ui.listItem({
       title: day.name,
-      meta: day.exercises.map((e) => `${e.name} ${e.sets}×${e.reps}`).join(' · '),
+      meta: day.exercises.map((e) => `${e.name} ${e.sets}×${repsText(e.reps, e.repsMax)}`).join(' · '),
       trail: ui.button({
         label: 'Start', size: 'sm', variant: 'primary', disabled: !!running, ariaLabel: `Start ${plan.name} ${day.name}`,
         onClick: () => { svc.startWorkout(plan.id, day.id); ctx.navigate('training/workout'); },
@@ -57,6 +58,11 @@ export function renderEditor(root, ctx, svc, planId) {
     value: Number.isFinite(obj[key]) ? String(obj[key]) : '', min: '0', step, inputmode: 'numeric',
     onInput: (e) => { obj[key] = e.target.value.trim() === '' ? 0 : ui.parseNumber(e.target.value); } }) });
 
+  /** Upper end of a rep range. Empty = fixed number of reps; the field is then missing, as in plans from before. */
+  const repsMaxField = (ex) => ui.field({ label: 'Reps up to', input: ui.numberInput({
+    value: ex.repsMax > 0 ? String(ex.repsMax) : '', placeholder: 'optional', inputmode: 'numeric',
+    onInput: (e) => { if (e.target.value.trim() === '') delete ex.repsMax; else ex.repsMax = ui.parseNumber(e.target.value); } }) });
+
   const choose = (onPick) => openPicker(ctx, {
     ownNames: [...draft.days.flatMap((d) => d.exercises.map((e) => e.name)), ...svc.exerciseNames()],
     onPick: (name) => { onPick(name); keep(); render(); } });
@@ -83,8 +89,8 @@ export function renderEditor(root, ctx, svc, planId) {
             ui.h('button', { type: 'button', class: 'icon-btn', 'aria-label': `Remove exercise ${ei + 1}`,
               onClick: () => { day.exercises.splice(ei, 1); keep(); render(); } }, '✕')),
           ex.name ? ui.h('p', { class: 'training-ex-edit__info' }, exerciseInfo(ex.name)) : null,
-          ui.h('div', { class: 'fq-grid training-grid-3' },
-            numField(ex, 'sets', 'Sets'), numField(ex, 'reps', 'Reps'), numField(ex, 'restSec', 'Rest (s)', '15')))),
+          ui.h('div', { class: 'fq-grid training-grid-plan' },
+            numField(ex, 'sets', 'Sets'), numField(ex, 'reps', 'Reps'), repsMaxField(ex), numField(ex, 'restSec', 'Rest (s)', '15')))),
         ui.button({ label: '+ Exercise', size: 'sm', onClick: () => choose((name) => { day.exercises.push(newExercise(name)); }) }))));
     });
     form.append(ui.button({ label: '+ Day', onClick: () => { draft.days.push({ name: `Day ${draft.days.length + 1}`, exercises: [] }); keep(); render(); } }));
