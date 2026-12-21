@@ -12,7 +12,26 @@
 .training-ex-edit__head .fq-field { flex: 1; }
 .training-grid-3 { --cols: 3; }
 
+.training-ex-edit__info { margin: 0; color: var(--fq-text-muted); font-size: var(--fq-fs-xs); overflow-wrap: anywhere; }
+.training-ex-edit__head .fq-field { min-width: 0; }
+.training-pick { text-align: left; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.training-pick--empty { color: var(--fq-text-faint); }
+
+/* exercise picker (in the shared sheet) */
+.training-picker { display: grid; gap: var(--fq-s3); align-content: start; min-height: 60vh; }
+.training-picker__search { position: sticky; top: calc(-1 * var(--fq-s4)); z-index: 1; padding: var(--fq-s2) 0; background: var(--fq-surface); }
+.training-picker__list li { border-bottom: 1px solid var(--fq-border); }
+.training-picker__list li:last-child { border-bottom: 0; }
+.training-picker__item {
+  width: 100%; min-height: var(--fq-tap); padding: var(--fq-s2) 0; border: 0; background: none; color: var(--fq-text);
+  font: inherit; text-align: left; cursor: pointer; display: flex; align-items: center; gap: var(--fq-s3);
+}
+.training-picker__text { flex: 1; min-width: 0; display: grid; }
+.training-picker__name { overflow-wrap: anywhere; }
+.training-picker__meta { color: var(--fq-text-muted); font-size: var(--fq-fs-xs); }
+
 /* workout */
+.training-hint { margin: 0 0 var(--fq-s2); color: var(--fq-text-muted); font-size: var(--fq-fs-xs); }
 .training-rest {
   position: sticky; top: calc(var(--fq-header-h) + var(--fq-safe-top) + var(--fq-s2)); z-index: 5;
   display: flex; align-items: center; gap: var(--fq-s2); padding: var(--fq-s2) var(--fq-s3);

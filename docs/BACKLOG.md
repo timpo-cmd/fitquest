@@ -6,8 +6,6 @@ Decided with the owner on 2026-12-20/21. Build these in their own sessions (mode
 1. Exercise detail page: score and 1RM history as a chart, best sets, all logged sets.
 2. Post-workout summary: lifts that got stronger (score gain), new strength records, duration.
 3. Next-set suggestion (double progression), e.g. "today 45 kg × 8 (last time 42.5 × 8)".
-4. Exercise library with search instead of free text: fixed mapping to rank standard + muscles.
-5. More ranked lifts: pull-ups / dips with added weight (bodyweight + extra), dumbbell bench press, biceps curls, leg curls.
 6. Muscle balance: show lagging muscle groups (by rank) and suggest exercises.
 9. Rank history: timeline of when each rank was reached.
 10. Shareable rank card: image with rank, score and muscle map, generated on the device.
@@ -18,8 +16,11 @@ Decided with the owner on 2026-12-20/21. Build these in their own sessions (mode
 17. Photo analysis online (needs a backend): clarify costs first.
 18. Load the muscle figures (~160 KB) only when the Ranks tab opens.
 
-## Open question
-13. Set up Git (the project has no version control yet): ask the owner first.
+## Done
+4. Exercise library with search (2026-12-21): `js/core/exercises.js`, picker in the plan editor; own exercises allowed (no rank).
+5. More ranked lifts (2026-12-21): pull-ups/dips with added weight, dumbbell bench press, curls, leg curl. Dumbbells are logged
+   **per dumbbell**; old names keep their text and share the history of the library exercise.
+13. Git (2026-12-21), local only.
 
 ## Decided against
 - German UI: the app stays in English on purpose.

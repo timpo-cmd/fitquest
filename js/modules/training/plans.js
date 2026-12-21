@@ -1,11 +1,17 @@
 // Plans list and plan editor. Owner: Training Developer.
 
-const newExercise = () => ({ name: '', sets: 3, reps: 8, restSec: 90 });
+import { matchExercise, muscleText } from '../../core/exercises.js';
+import { openPicker } from './picker.js';
 
-// Offered while typing; all of them have a strength rank (tests check against the ranks module).
-const EXERCISE_NAMES = ['Bankdrücken', 'Kniebeuge', 'Kreuzheben', 'Schulterdrücken', 'Langhantelrudern', 'Schrägbankdrücken',
-  'Frontkniebeuge', 'Rumänisches Kreuzheben', 'Hip Thrust', 'Beinpresse', 'Bench press', 'Squat', 'Deadlift',
-  'Overhead press', 'Barbell row', 'Incline bench press', 'Front squat', 'Romanian deadlift', 'Leg press'];
+const newExercise = (name) => ({ name, sets: 3, reps: 8, restSec: 90 });
+
+/** What the library knows about a chosen or free-text exercise: "Bench press · Rank · Chest, Triceps, Shoulders". */
+function exerciseInfo(name) {
+  const entry = matchExercise(name);
+  if (!entry) return 'Own exercise, no rank';
+  const known = entry.name.toLowerCase() === name.trim().toLowerCase() ? null : entry.name;
+  return [known, entry.standard ? 'Rank' : 'No rank', muscleText(entry)].filter(Boolean).join(' · ');
+}
 
 export function renderPlans(box, ctx, svc) {
   const { ui } = ctx;
@@ -41,15 +47,24 @@ export function renderEditor(root, ctx, svc, planId) {
   const draftDoc = ctx.db.doc('planDraft', { local: true });
   const stored = draftDoc.get(null);
   const restored = stored?.planId === planId ? stored.draft : null;
-  const draft = restored ?? (existing ? structuredClone(existing) : { name: '', days: [{ name: 'Day 1', exercises: [newExercise()] }] });
+  const draft = restored ?? (existing ? structuredClone(existing) : { name: '', days: [{ name: 'Day 1', exercises: [] }] });
   const keep = () => draftDoc.set({ planId, draft });
   const leave = () => { draftDoc.set(null); ctx.navigate('training'); };
 
-  const textInput = (obj, key, label, placeholder, list) => ui.field({ label, input: ui.input({
-    value: obj[key], placeholder, list, maxlength: '60', onInput: (e) => { obj[key] = e.target.value; } }) });
+  const textInput = (obj, key, label, placeholder) => ui.field({ label, input: ui.input({
+    value: obj[key], placeholder, maxlength: '60', onInput: (e) => { obj[key] = e.target.value; } }) });
   const numField = (obj, key, label, step = '1') => ui.field({ label, input: ui.numberInput({
     value: Number.isFinite(obj[key]) ? String(obj[key]) : '', min: '0', step, inputmode: 'numeric',
     onInput: (e) => { obj[key] = e.target.value.trim() === '' ? 0 : ui.parseNumber(e.target.value); } }) });
+
+  const choose = (onPick) => openPicker(ctx, {
+    ownNames: [...draft.days.flatMap((d) => d.exercises.map((e) => e.name)), ...svc.exerciseNames()],
+    onPick: (name) => { onPick(name); keep(); render(); } });
+  const exerciseField = (ex, label) => ui.h('div', { class: 'fq-field' },
+    ui.h('span', { class: 'fq-field__label' }, label),
+    ui.h('button', { type: 'button', class: ['fq-input', 'training-pick', !ex.name && 'training-pick--empty'],
+      'aria-label': ex.name ? `${label}: ${ex.name}. Change` : `${label}: choose`,
+      onClick: () => choose((name) => { ex.name = name; }) }, ex.name || 'Choose exercise'));
 
   const form = ui.h('div', { class: 'fq-form' });
   const render = () => {
@@ -64,14 +79,15 @@ export function renderEditor(root, ctx, svc, planId) {
         day.exercises.map((ex, ei) => ui.h('fieldset', { class: 'training-ex-edit' },
           ui.h('legend', { class: 'visually-hidden' }, `Exercise ${ei + 1}`),
           ui.h('div', { class: 'training-ex-edit__head' },
-            textInput(ex, 'name', `Exercise ${ei + 1}`, 'e.g. Bench press', 'training-exercise-names'),
+            exerciseField(ex, `Exercise ${ei + 1}`),
             ui.h('button', { type: 'button', class: 'icon-btn', 'aria-label': `Remove exercise ${ei + 1}`,
               onClick: () => { day.exercises.splice(ei, 1); keep(); render(); } }, '✕')),
+          ex.name ? ui.h('p', { class: 'training-ex-edit__info' }, exerciseInfo(ex.name)) : null,
           ui.h('div', { class: 'fq-grid training-grid-3' },
             numField(ex, 'sets', 'Sets'), numField(ex, 'reps', 'Reps'), numField(ex, 'restSec', 'Rest (s)', '15')))),
-        ui.button({ label: '+ Exercise', size: 'sm', onClick: () => { day.exercises.push(newExercise()); keep(); render(); } }))));
+        ui.button({ label: '+ Exercise', size: 'sm', onClick: () => choose((name) => { day.exercises.push(newExercise(name)); }) }))));
     });
-    form.append(ui.button({ label: '+ Day', onClick: () => { draft.days.push({ name: `Day ${draft.days.length + 1}`, exercises: [newExercise()] }); keep(); render(); } }));
+    form.append(ui.button({ label: '+ Day', onClick: () => { draft.days.push({ name: `Day ${draft.days.length + 1}`, exercises: [] }); keep(); render(); } }));
   };
   render();
   form.addEventListener('input', keep);
@@ -82,8 +98,7 @@ export function renderEditor(root, ctx, svc, planId) {
     ui.screenHead({ title: existing ? 'Edit plan' : 'New plan', actions: ui.button({ label: 'Cancel', variant: 'ghost', size: 'sm', onClick: leave }) }),
     restored ? ui.h('p', { class: 'training-muted' }, 'Unsaved changes restored. Cancel discards them.') : null,
     form, error,
-    ui.h('p', { class: 'training-muted' }, 'Strength ranks exist for barbell lifts and the leg press: pick a suggested name. Other exercises are tracked without a rank.'),
-    ui.h('datalist', { id: 'training-exercise-names' }, EXERCISE_NAMES.map((name) => ui.h('option', { value: name }))),
+    ui.h('p', { class: 'training-muted' }, 'Exercises marked “Rank” get a strength rank. All others are tracked with 1RM and history.'),
     ui.button({ label: 'Save plan', variant: 'primary', block: true, onClick: () => {
       try { svc.savePlan(draft); } catch (e) { error.textContent = e.message; return; }
       ui.toast('Plan saved', { variant: 'success' });

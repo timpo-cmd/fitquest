@@ -2,26 +2,29 @@
 // Storage (namespace "training"): collections `plans`, `workouts` (finished); docs `activeWorkout`, `announced` (device-local).
 // PRs are derived from the workout history, there is no separate records collection.
 
+import { matchExercise } from '../../core/exercises.js';
 import { newId } from '../../core/storage.js';
 import { todayKey } from '../../core/ui.js';
-import { detectPRs, exerciseIdFor, previousSets, sessionsOf, validatePlan, volumeOf } from './logic.js';
+import { detectPRs, exerciseIdFor, keyOf, previousSets, sessionsOf, validatePlan, volumeOf } from './logic.js';
 
 /** What a finished workout consists of; a changed value means its sets have to be announced again. */
 const signatureOf = (w) => (w.exercises ?? [])
   .flatMap((e) => (e.sets ?? []).map((s) => `${e.exerciseId}|${s.setIndex}|${s.reps}|${s.weightKg}`)).join(';');
 
-/** The PRs of a finished workout's sets, replayed against the workouts before it. */
-const recordPRs = (earlier, exercises) => exercises.flatMap((ex) => {
-  const history = sessionsOf(earlier, ex.exerciseId).map((s) => s.sets);
+/** The PRs of a finished workout's sets, replayed against the workouts before it. baseOf(ex): see baseKg in detectPRs. */
+const recordPRs = (earlier, exercises, baseOf) => exercises.flatMap((ex) => {
+  const history = sessionsOf(earlier, keyOf(ex)).map((s) => s.sets);
+  const baseKg = baseOf(ex);
   const current = [];
   return ex.sets.flatMap((set) => {
-    const found = detectPRs({ history, current, set }).map((pr) => ({ exerciseId: ex.exerciseId, exerciseName: ex.name, ...pr }));
+    const found = detectPRs({ history, current, set, baseKg }).map((pr) => ({ exerciseId: ex.exerciseId, exerciseName: ex.name, ...pr }));
     current.push(set);
     return found;
   });
 });
 
-export function createTraining({ db, bus, now = () => Date.now() }) {
+/** bodyweightOn(date) → { weightKg } | null (ctx.profile): pull-ups and dips lift the bodyweight plus the logged weight. */
+export function createTraining({ db, bus, now = () => Date.now(), bodyweightOn = () => null }) {
   const plansCol = db.collection('plans');
   const workoutsCol = db.collection('workouts');
   const activeDoc = db.doc('activeWorkout', { local: true });
@@ -32,6 +35,9 @@ export function createTraining({ db, bus, now = () => Date.now() }) {
     if (on === false) delete next[id]; else next[id] = on;
     return next;
   }, {});
+
+  /** Bodyweight that counts into the 1RM of this exercise on a day (0 for all others, or when it is not known). */
+  const baseKg = (name, date) => (matchExercise(name)?.load === 'bodyweight' ? bodyweightOn(date)?.weightKg ?? 0 : 0);
 
   const plans = () => plansCol.all();
   const workouts = () => workoutsCol.all().sort((a, b) => b.startedAt - a.startedAt); // newest first
@@ -57,11 +63,12 @@ export function createTraining({ db, bus, now = () => Date.now() }) {
     if (!a) return [];
     const finished = workoutsCol.all();
     return a.exercises.flatMap((ex) => {
-      const history = sessionsOf(finished, ex.exerciseId).map((s) => s.sets);
+      const history = sessionsOf(finished, keyOf(ex)).map((s) => s.sets);
+      const base = baseKg(ex.name, todayKey(new Date(a.startedAt)));
       const current = [];
       const prs = [];
       for (const set of ex.sets.filter((s) => s.done).sort((x, y) => x.doneAt - y.doneAt)) {
-        for (const pr of detectPRs({ history, current, set })) {
+        for (const pr of detectPRs({ history, current, set, baseKg: base })) {
           prs.push({ exerciseId: ex.exerciseId, exerciseName: ex.name, setIndex: ex.sets.indexOf(set), ...pr });
         }
         current.push(set);
@@ -113,6 +120,9 @@ export function createTraining({ db, bus, now = () => Date.now() }) {
     workouts,
     active,
     activePRs,
+    baseKg,
+    /** Names of all exercises in plans and history (for the search: own exercises are found again). */
+    exerciseNames: () => [...plansCol.all().flatMap((p) => p.days), ...workoutsCol.all()].flatMap((x) => x.exercises.map((e) => e.name)),
     plan: (id) => plansCol.get(id),
     workout: (id) => workoutsCol.get(id),
 
@@ -146,7 +156,7 @@ export function createTraining({ db, bus, now = () => Date.now() }) {
         .filter((e) => e.sets.length);
       if (!exercises.length) return deleteWorkout(workoutId);
       const sets = exercises.flatMap((e) => e.sets);
-      const prs = recordPRs(workoutsCol.all().filter((x) => x.startedAt < w.startedAt), exercises);
+      const prs = recordPRs(workoutsCol.all().filter((x) => x.startedAt < w.startedAt), exercises, (e) => baseKg(e.name, w.date));
       const record = workoutsCol.put({ ...w, exercises, setCount: sets.length, volumeKg: volumeOf(sets), prs });
       markAnnounced(workoutId, signatureOf(record));
       bus.emit('training.set.unlogged', { workoutId, exerciseId, setIndex });
@@ -202,7 +212,7 @@ export function createTraining({ db, bus, now = () => Date.now() }) {
         workoutId: newId('w'), planId, dayId, planName: plan.name, dayName: day.name, startedAt: now(),
         restEndsAt: null, restTotalSec: 0, loggedSlots: [], prLog: [],
         exercises: day.exercises.map((e) => {
-          const previous = previousSets(finished, e.exerciseId);
+          const previous = previousSets(finished, keyOf(e));
           return {
             exerciseId: e.exerciseId, name: e.name, restSec: e.restSec, targetSets: e.sets, targetReps: e.reps, previous,
             sets: Array.from({ length: e.sets }, (_, i) => {

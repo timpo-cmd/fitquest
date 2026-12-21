@@ -1,7 +1,7 @@
 # FitQuest contract (v2: profile + ranks added; the gamification events are removed)
 
-Source of truth in code: `js/core/contract.js` (events), `js/core/storage.js` (storage) and `js/core/profile.js`
-(shared profile + bodyweight log).
+Source of truth in code: `js/core/contract.js` (events), `js/core/storage.js` (storage), `js/core/profile.js`
+(shared profile + bodyweight log) and `js/core/exercises.js` (exercise library, see 3b).
 `npm test` fails if an event or field in `contract.js` is missing here. **Changing the contract:** propose on
 BRETT.md, the Architect (or, after the Architect is done, the agreeing roles together) edits `contract.js` and this file
 in the same change; bump `CONTRACT_VERSION` when a field is renamed/removed or changes type. Adding an **optional**
@@ -93,7 +93,7 @@ Types: `string`, `number` (finite), `int` (integer ≥ 0), `date` (YYYY-MM-DD), 
 |---|---|---|
 | `training.plan.saved` | `planId: string`, `name: string`, `dayCount: int` | plan created/edited |
 | `training.workout.started` | `workoutId: string`, `planId?: string`, `dayId?: string`, `startedAt: ts` | workout mode starts |
-| `training.set.logged` | `workoutId, exerciseId, exerciseName: string`, `setIndex: int` (0-based), `reps: int`, `weightKg: number` | a set is checked off |
+| `training.set.logged` | `workoutId, exerciseId, exerciseName: string`, `setIndex: int` (0-based), `reps: int`, `weightKg: number` (as typed: per dumbbell, or only the added weight for pull-ups/dips, see 3b) | a set is checked off |
 | `training.set.unlogged` | `workoutId, exerciseId: string`, `setIndex: int`, `revokedPrKinds?: array` (PR kinds no remaining set of this exercise reaches, e.g. a volume PR that needed this set) | a checked set is unchecked again (also sent when one set of a finished workout is deleted; Ranks drops the set) |
 | `training.workout.finished` | `workoutId: string`, `planId?, dayId?: string`, `startedAt, finishedAt: ts`, `durationSec, exerciseCount, setCount: int`, `volumeKg: number` (Σ reps×kg) | workout finished (not on discard) |
 | `training.workout.discarded` | `workoutId: string` | running workout discarded: all its sets and PRs never happened |
@@ -103,7 +103,7 @@ Types: `string`, `number` (finite), `int` (integer ≥ 0), `date` (YYYY-MM-DD), 
 ### ranks (emitted by Ranks)
 | Event | Payload | When |
 |---|---|---|
-| `ranks.tier.changed` | `exerciseId, exerciseName: string`, `tier: string` (tier id, e.g. `unranked`, `bronze` …; the Rank Developer documents the list), `previousTier?: string`, `up: bool` | an exercise's rank tier changes (also down, e.g. after a set is unlogged or bodyweight rises) |
+| `ranks.tier.changed` | `exerciseId, exerciseName: string` (`exerciseId` = shared `exerciseKey`, see 3b), `tier: string` (tier id, e.g. `unranked`, `bronze` …; the Rank Developer documents the list), `previousTier?: string`, `up: bool` | an exercise's rank tier changes (also down, e.g. after a set is unlogged or bodyweight rises) |
 
 ## 3. Storage
 
@@ -136,6 +136,13 @@ deletes a field; giving `birthDate` drops `age`), throws on invalid values and w
 = latest entry on or before `date` (earliest entry if none before). Migration `profile` v2 copies the old device-only
 nutrition calculator doc (`fq:d:nutrition:profile`, `lose/gain` → `cut/bulk`) once, without `completedAt`. The
 names `profile` and `bodyweight` in the `profile` namespace are reserved for `js/core/profile.js`.
+
+### 3b. Exercise library (`js/core/exercises.js`, code only, nothing stored)
+Every entry has a fixed `id`, `name`, `aliases`, `muscles`, optional `standard` (rank) and `load` (`dumbbell`: weight of one
+dumbbell; `bodyweight`: `weightKg` is only the added weight). Plans, workouts and `training.*` events keep the name as chosen or
+typed and the raw `exerciseId` of that name. To put data of one exercise together use `exerciseKey(name)`, never the raw id:
+"Bankdrücken" and "Bench press" share the key `ex-bench-press`. Names the library does not know are own exercises (key = raw id).
+Do not rename or remove an entry without keeping its old name as an alias.
 
 ### Suggested collections (owners may refine; document changes in their handover)
 | Namespace | Name | Kind | Content |

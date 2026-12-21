@@ -1,5 +1,6 @@
 // Ranks: pure rank logic (no DOM, no storage). Owner: Rank Developer.
 // Input = the real logged sets the ranks service collected from training events (one per workout/exercise/set slot).
+import { exerciseKey, matchExercise } from '../../core/exercises.js';
 import { matchStandard, thresholdsFor } from './standards.js';
 
 export const TIERS = [
@@ -19,7 +20,9 @@ const round = (n, d = 2) => Math.round(n * 10 ** d) / 10 ** d;
 const EPS = 1e-9;
 
 /** Estimated one-rep max (Epley): w × (1 + reps / 30); a single is the weight itself. */
-export const epley = (weightKg, reps) => round(reps <= 1 ? weightKg : weightKg * (1 + reps / 30));
+export const epley = (weightKg, reps) => round(exact1rm(weightKg, reps));
+// Ratios use the unrounded value: 9 pull-ups are exactly 1.3 × bodyweight at any bodyweight.
+const exact1rm = (weightKg, reps) => (reps <= 1 ? weightKg : weightKg * (1 + reps / 30));
 
 /** A set that can carry a 1RM: added weight and at least one rep (bodyweight-only sets are listed, not ranked). */
 export const isRealSet = (s) => Number.isFinite(s.weightKg) && s.weightKg > 0 && Number.isInteger(s.reps) && s.reps >= 1;
@@ -49,25 +52,29 @@ export function strengthScore(ratio, thresholds) {
 /** Score, tier and progress of a hypothetical set (weight × reps) at a bodyweight: the live preview of the slider. */
 export function previewSet({ weightKg, reps, bodyweightKg, thresholds }) {
   const e1rm = epley(weightKg, reps);
-  const ratio = e1rm / bodyweightKg;
+  const ratio = exact1rm(weightKg, reps) / bodyweightKg;
   const t = tierForRatio(ratio, thresholds);
   return { e1rm, tier: t.tier, tierIndex: t.index, progress: t.progress, score: strengthScore(ratio, thresholds) };
 }
 
-/** Weight (kg) that reaches a 1RM/bodyweight ratio with the given reps (inverse Epley). */
+/** Weight (kg, for pull-ups and dips including the bodyweight) that reaches a 1RM/bodyweight ratio with the given reps (inverse Epley). */
 export const weightForRatio = (ratio, reps, bodyweightKg) => (ratio * bodyweightKg) / (reps <= 1 ? 1 : 1 + reps / 30);
 
 /**
  * Ranks of every logged exercise + the overall rank.
  * sets: [{ workoutId, exerciseId, name, setIndex, reps, weightKg, date }]
+ * All names of one library exercise ("Bankdrücken", "Bench press") are one exercise: exerciseId = its shared key,
+ * name = the one used last.
  * Ratio of a set = its Epley 1RM / bodyweight on the day of the set; the best ratio decides the tier.
+ * Pull-ups and dips (load "bodyweight"): the 1RM counts bodyweight + logged weight, so sets with 0 kg rank too.
  * The next-tier target is given in kg at the current bodyweight.
  */
 export function computeRanks({ sets, sex, bodyweightOn, latestBodyweight }) {
   const byExercise = new Map();
   for (const s of sets) {
-    if (!byExercise.has(s.exerciseId)) byExercise.set(s.exerciseId, []);
-    byExercise.get(s.exerciseId).push(s);
+    const key = s.name ? exerciseKey(s.name) : s.exerciseId;
+    if (!byExercise.has(key)) byExercise.set(key, []);
+    byExercise.get(key).push(s);
   }
   const currentBw = latestBodyweight()?.weightKg ?? null;
   const canRank = (sex === 'male' || sex === 'female') && !!currentBw;
@@ -76,10 +83,12 @@ export function computeRanks({ sets, sex, bodyweightOn, latestBodyweight }) {
     const ordered = [...list].sort((a, b) => a.date.localeCompare(b.date));
     const name = ordered.at(-1).name;
     const standard = matchStandard(name);
-    const real = ordered.filter(isRealSet).map((s) => {
-      const e1rm = epley(s.weightKg, s.reps);
+    const load = matchExercise(name)?.load ?? null;
+    const real = ordered.flatMap((s) => {
       const bw = bodyweightOn(s.date)?.weightKg ?? null;
-      return { ...s, e1rm, ratio: bw ? e1rm / bw : null };
+      const lifted = load !== 'bodyweight' ? s : { ...s, weightKg: bw && s.weightKg >= 0 ? bw + s.weightKg : 0 };
+      if (!isRealSet(lifted)) return [];
+      return [{ ...s, e1rm: epley(lifted.weightKg, s.reps), ratio: bw ? exact1rm(lifted.weightKg, s.reps) / bw : null }];
     });
     const ranked = !!standard && canRank;
     const key = ranked ? (s) => s.ratio : (s) => s.e1rm;
@@ -89,12 +98,12 @@ export function computeRanks({ sets, sex, bodyweightOn, latestBodyweight }) {
     for (const s of ordered) {
       const day = days.get(s.date) ?? { date: s.date, e1rm: 0, sets: 0 };
       day.sets += 1;
-      if (isRealSet(s)) day.e1rm = Math.max(day.e1rm, epley(s.weightKg, s.reps));
       days.set(s.date, day);
     }
+    for (const s of real) { const day = days.get(s.date); day.e1rm = Math.max(day.e1rm, s.e1rm); }
 
     const out = {
-      exerciseId, name, standardId: standard?.id ?? null, standardLabel: standard?.label ?? null,
+      exerciseId, name, load, standardId: standard?.id ?? null, standardLabel: standard?.label ?? null,
       setCount: ordered.length, lastDate: ordered.at(-1).date,
       best: top ? { e1rm: top.e1rm, weightKg: top.weightKg, reps: top.reps, date: top.date } : null,
       history: [...days.values()].sort((a, b) => b.date.localeCompare(a.date)),
@@ -110,7 +119,8 @@ export function computeRanks({ sets, sex, bodyweightOn, latestBodyweight }) {
       nextTier: TIERS[t.index + 1]?.id ?? null,
       nextTargetKg,
       // how much more estimated 1RM the next tier needs (at today's bodyweight)
-      kgToNext: nextTargetKg === null ? null : round(Math.max(0.1, nextTargetKg - top.e1rm), 1),
+      kgToNext: nextTargetKg === null ? null
+        : round(Math.max(0.1, load === 'bodyweight' ? (t.next - top.ratio) * currentBw : nextTargetKg - top.e1rm), 1),
       score: strengthScore(top.ratio, thresholds),
       // for the "try a heavier set" preview: tier ratios and today's bodyweight
       thresholds, bodyweightKg: currentBw,

@@ -91,7 +91,7 @@ test('validatePlan rejects empty and duplicate entries', () => {
 });
 
 // ---------- service + events ----------
-function setup(backend = memoryBackend()) {
+function setup(backend = memoryBackend(), options = {}) {
   let t = 1_700_000_000_000;
   const clock = { now: () => t, tick: (sec) => { t += sec * 1000; } };
   const store = createStore({ backend, now: clock.now });
@@ -102,7 +102,7 @@ function setup(backend = memoryBackend()) {
     collection: (n, o) => store.collection('training', n, o),
     doc: (n, o) => store.doc('training', n, o),
   };
-  const svc = createTraining({ db, bus, now: clock.now });
+  const svc = createTraining({ db, bus, now: clock.now, ...options });
   const of = (type) => events.filter((e) => e.type === type).map((e) => e.payload);
   return { svc, clock, of, events, backend, store };
 }
@@ -272,4 +272,66 @@ test('reconcile skips workouts finished live and reports workouts that vanished 
   env.svc.deleteWorkout(w2.id);
   env.svc.reconcile();
   assert.equal(env.of('training.workout.deleted').length, 2, 'a normal delete is not reported again');
+});
+
+// ---------- exercise library: old free-text names and library names share one history ----------
+const planOf = (...names) => ({ name: 'P', days: [{ name: 'A', exercises: names.map((name) => ({ name, sets: 2, reps: 8, restSec: 0 })) }] });
+
+test('"Bankdrücken" and "Bench press" share previous sets, records and chart; stored data stays as it was', () => {
+  const env = setup();
+  doWorkout(env, env.svc.savePlan(planOf('Bankdrücken')), [s(60, 8)]);
+  const stored = JSON.stringify(env.svc.workouts());
+  const lib = env.svc.savePlan(planOf('Bench press'));
+  const a = env.svc.startWorkout(lib.id, lib.days[0].id);
+  assert.deepEqual(a.exercises[0].previous, [s(60, 8)]);
+  assert.deepEqual(kinds(env.svc.logSet(0, 0, s(65, 8)).prs), ['e1rm', 'volume', 'weight']);
+  env.svc.finishWorkout();
+  assert.equal(JSON.stringify(env.svc.workouts().slice(1)), stored, 'the old workout is not rewritten');
+  assert.equal(env.svc.workouts()[1].exercises[0].exerciseId, 'ex-bankdrücken');
+  assert.deepEqual(exerciseSeries(env.svc.workouts(), 'ex-bench-press').map((p) => p.weight), [60, 65]);
+});
+
+test('a plan day with both names of one lift can still be started, logged and saved', () => {
+  const env = setup();
+  const plan = env.svc.savePlan(planOf('Bankdrücken', 'Bench press'));
+  env.svc.startWorkout(plan.id, plan.days[0].id);
+  env.svc.logSet(0, 0, s(60, 8));
+  env.svc.logSet(1, 0, s(40, 8));
+  assert.equal(env.svc.finishWorkout().setCount, 2);
+  assert.ok(env.svc.savePlan(env.svc.plan(plan.id)));
+});
+
+test('a workout that was running during the update goes on', () => {
+  const env = setup();
+  const plan = env.svc.savePlan(planOf('Klimmzüge'));
+  env.svc.startWorkout(plan.id, plan.days[0].id);
+  env.svc.logSet(0, 0, s(0, 8));
+  const again = setup(env.backend, { bodyweightOn: () => ({ weightKg: 80 }) }); // reload with the new version
+  again.svc.logSet(0, 1, s(5, 6));
+  const w = again.svc.finishWorkout();
+  assert.deepEqual(w.exercises[0].sets.map((x) => [x.weightKg, x.reps]), [[0, 8], [5, 6]]);
+});
+
+test('pull-ups: the 1RM counts the bodyweight; gaining bodyweight alone is no record', () => {
+  let kg = 80;
+  const env = setup(memoryBackend(), { bodyweightOn: () => ({ weightKg: kg }) });
+  const plan = env.svc.savePlan(planOf('Klimmzüge'));
+  doWorkout(env, plan, [s(0, 9)]);
+  assert.equal(exerciseSeries(env.svc.workouts(), 'ex-pull-up', (d) => env.svc.baseKg('Klimmzüge', d))[0].e1rm, 104);
+  assert.equal(env.svc.baseKg('Bench press', '2026-12-01'), 0);
+  kg = 90;
+  env.svc.startWorkout(plan.id, plan.days[0].id);
+  assert.deepEqual(env.svc.logSet(0, 0, s(0, 9)).prs, []);
+  const { prs } = env.svc.logSet(0, 1, s(10, 9));
+  const est = prs.find((p) => p.kind === 'e1rm');
+  assert.deepEqual([est.value, est.previous], [130, 117]);
+});
+
+test('exerciseNames lists the names of plans and history', () => {
+  const env = setup();
+  const plan = env.svc.savePlan(planOf('Mein Gerät'));
+  doWorkout(env, plan, [s(20, 8)]);
+  env.svc.deletePlan(plan.id);
+  env.svc.savePlan(planOf('Squat'));
+  assert.deepEqual([...new Set(env.svc.exerciseNames())].sort(), ['Mein Gerät', 'Squat']);
 });

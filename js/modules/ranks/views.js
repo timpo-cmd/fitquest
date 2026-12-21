@@ -34,6 +34,9 @@ function weightFormat(ctx) {
   return { units, kg: (kg) => `${ctx.ui.fmt(conv(kg), 1).replace(/[.,]0$/, '')} ${units}` };
 }
 
+/** The logged weight of a set as text: "+10 kg" / "bodyweight" for pull-ups and dips, "30 kg" for all others. */
+const setWeight = (e, text, weight) => (e.load !== 'bodyweight' ? text : weight > 0 ? `+${text}` : 'bodyweight');
+
 const DAY = { day: 'numeric', month: 'short', year: 'numeric' };
 
 /** Bar towards the next tier, in its colour: "label … 62 %". */
@@ -68,9 +71,10 @@ function exerciseCard(ctx, e) {
   const w = weightFormat(ctx);
   const best = e.best
     ? ui.h('div', { class: 'ranks-best' },
-      ui.stat({ label: 'Estimated 1-rep max', value: w.kg(e.best.e1rm) }),
-      ui.h('div', { class: 'fq-card__subtitle' }, `Best set ${w.kg(e.best.weightKg)} × ${e.best.reps} · ${ui.fmtDate(e.best.date, DAY)}`))
-    : ui.h('p', { class: 'fq-card__subtitle' }, 'Only bodyweight sets so far – add weight to get a 1RM.');
+      ui.stat({ label: `Estimated 1-rep max${{ bodyweight: ' incl. bodyweight', dumbbell: ' per dumbbell' }[e.load] ?? ''}`, value: w.kg(e.best.e1rm) }),
+      ui.h('div', { class: 'fq-card__subtitle' }, `Best set ${setWeight(e, w.kg(e.best.weightKg), e.best.weightKg)} × ${e.best.reps} · ${ui.fmtDate(e.best.date, DAY)}`))
+    : e.load === 'bodyweight' ? null // no bodyweight in the profile yet: the note below says so
+      : ui.h('p', { class: 'fq-card__subtitle' }, 'Only bodyweight sets so far – add weight to get a 1RM.');
 
   let rankLine;
   if (!e.standardId) rankLine = ui.h('p', { class: 'ranks-note' }, 'Tracked with 1RM and history – there is no strength standard for this exercise.');
@@ -112,13 +116,16 @@ function trySlider(ctx, e) {
   const snap = (d, fn) => fn(d / step) * step;
   const reps = e.best.reps;
   const bw = e.bodyweightKg;
+  const base = e.load === 'bodyweight' ? bw : 0; // the slider moves the added weight only
+  const weightFor = (ratio) => weightForRatio(ratio, reps, bw) - base;
   const th = e.thresholds;
   const k = e.tierIndex; // th[k] = ratio of the next tier, th[k + 1] = the one after
   const target = k >= th.length ? th.at(-1) * 1.3 : k + 1 < th.length ? th[k + 1] * 1.03 : th[k] * 1.15;
   const min = snap(toD(e.best.weightKg), Math.floor);
-  const max = Math.max(min + 10 * step, snap(toD(weightForRatio(target, reps, bw)), Math.ceil));
+  const max = Math.max(min + 10 * step, snap(toD(weightFor(target)), Math.ceil));
   const pos = (d) => (d - min) / (max - min);
   const num = (d) => ui.fmt(d, 1);
+  const shown = (d) => setWeight(e, `${num(d)} ${w.units}`, d);
 
   const weightEl = ui.h('span', { class: 'ranks-try__weight' });
   const scoreEl = ui.h('span', { class: 'ranks-try__score' });
@@ -128,7 +135,7 @@ function trySlider(ctx, e) {
     'aria-label': `Try a weight for ${reps} reps` });
   range.value = String(min);
   const ticks = ui.h('div', { class: 'ranks-try__ticks', 'aria-hidden': 'true' },
-    th.map((r, i) => ({ d: toD(weightForRatio(r, reps, bw)), tier: TIERS[i + 1].id }))
+    th.map((r, i) => ({ d: toD(weightFor(r)), tier: TIERS[i + 1].id }))
       .filter((t) => t.d > min && t.d <= max)
       .map((t) => ui.h('span', { class: ['ranks-try__tick', `ranks-tier--${t.tier}`], style: { '--pos': pos(t.d).toFixed(4) } })));
   const box = ui.h('div', { class: 'ranks-try' },
@@ -142,8 +149,8 @@ function trySlider(ctx, e) {
   let shownTier = null;
   function update() {
     const d = Number(range.value);
-    const p = previewSet({ weightKg: toKg(d), reps, bodyweightKg: bw, thresholds: th });
-    weightEl.textContent = `${num(d)} ${w.units} × ${reps}`;
+    const p = previewSet({ weightKg: toKg(d) + base, reps, bodyweightKg: bw, thresholds: th });
+    weightEl.textContent = `${shown(d)} × ${reps}`;
     scoreEl.textContent = String(p.score);
     tierEl.textContent = tierLabel(p.tier);
     const pop = shownTier !== null && p.tier !== shownTier && ui.motionAllowed();
@@ -153,11 +160,11 @@ function trySlider(ctx, e) {
     box.style.setProperty('--fill', `${(pos(d) * 100).toFixed(2)}%`);
     shownTier = p.tier;
     const next = TIERS[p.tierIndex + 1];
-    const nextD = next && th[p.tierIndex] != null ? snap(toD(weightForRatio(th[p.tierIndex], reps, bw)), Math.ceil) : null;
+    const nextD = next && th[p.tierIndex] != null ? snap(toD(weightFor(th[p.tierIndex])), Math.ceil) : null;
     hintEl.textContent = p.tierIndex > k
-      ? `${tierLabel(p.tier)} unlocked: lift ${num(d)} ${w.units} for ${reps} ${reps === 1 ? 'rep' : 'reps'}`
-      : next && nextD !== null ? `${next.label} at ${num(nextD)} ${w.units} × ${reps}` : 'Top rank';
-    range.setAttribute('aria-valuetext', `${num(d)} ${w.units} × ${reps}: score ${p.score}, ${tierLabel(p.tier)}`);
+      ? `${tierLabel(p.tier)} unlocked: lift ${shown(d)} for ${reps} ${reps === 1 ? 'rep' : 'reps'}`
+      : next && nextD !== null ? `${next.label} at ${shown(nextD)} × ${reps}` : 'Top rank';
+    range.setAttribute('aria-valuetext', `${shown(d)} × ${reps}: score ${p.score}, ${tierLabel(p.tier)}`);
   }
   range.addEventListener('input', update);
   update();
@@ -194,7 +201,7 @@ export function renderProgress(root, ctx, view) {
   if (!view.exercises.length) {
     root.append(ui.card({ glow: true }, ui.emptyState({
       title: 'No lifts yet',
-      text: 'Check off sets in a workout: every exercise gets its estimated 1RM here, and lifts like squat, bench press or deadlift (also German names) get a rank from Unranked to Grandmaster.',
+      text: 'Check off sets in a workout: every exercise gets its estimated 1RM here, and lifts like squat, bench press or pull-ups get a rank from Unranked to Grandmaster.',
       action: ui.button({ label: 'Go to training', variant: 'primary', onClick: () => ctx.navigate('training') }),
     })));
     return;

@@ -46,6 +46,15 @@ function openEditor(store, ctx = context(store, 'training')) {
   return { root, ctx };
 }
 
+const sheets = () => document.getElementById('sheets');
+const results = () => sheets().querySelectorAll('.training-picker__name').map((n) => n.textContent);
+/** Opens the picker with a button of the editor, searches and taps a result. */
+async function choose(root, button, query, name) {
+  await (byText(root, 'button', button)).click();
+  await type(sheets().querySelector('input'), query);
+  await sheets().querySelectorAll('.training-picker__item').find((i) => i.querySelector('.training-picker__name').textContent === name).click();
+}
+
 test('the plan editor shows no "null" for the parts it leaves out', () => {
   installDom();
   const { root } = openEditor(createStore({ backend: memoryBackend() }));
@@ -58,7 +67,7 @@ test('an unsaved plan draft survives leaving the editor and a settings change; C
   const store = createStore({ backend: memoryBackend() });
   const first = openEditor(store);
   await type(fieldInput(first.root, 'Plan name'), 'Push day');
-  await type(fieldInput(first.root, 'Exercise 1'), 'Bench press');
+  await choose(first.root, '+ Exercise', 'bench', 'Bench press');
 
   const name = fieldInput(first.root, 'Plan name');
   first.ctx.bus.emit('app.settings.changed', { reducedMotion: true, units: 'lb' });
@@ -67,12 +76,72 @@ test('an unsaved plan draft survives leaving the editor and a settings change; C
 
   const again = openEditor(store);
   assert.equal(fieldInput(again.root, 'Plan name').value, 'Push day');
-  assert.equal(fieldInput(again.root, 'Exercise 1').value, 'Bench press');
+  assert.equal(fieldInput(again.root, 'Exercise 1').textContent, 'Bench press');
   assert.match(again.root.textContent, /Unsaved changes restored/);
 
   await byText(again.root, 'button', 'Cancel').click();
   training.unmount();
   assert.equal(fieldInput(openEditor(store).root, 'Plan name').value, '');
+  training.unmount();
+});
+
+test('exercise picker: search, pick, change, own exercise, cancel', async () => {
+  installDom();
+  const store = createStore({ backend: memoryBackend() });
+  const { root } = openEditor(store);
+  await byText(root, 'button', 'Save plan').click();
+  assert.match(root.textContent, /Give the plan a name/);
+  await type(fieldInput(root, 'Plan name'), 'Pull');
+
+  await choose(root, '+ Exercise', 'klimmz', 'Pull-up');
+  assert.equal(sheets().childNodes.length, 0, 'the sheet closes after a pick');
+  assert.equal(fieldInput(root, 'Exercise 1').textContent, 'Pull-up');
+  assert.match(root.textContent, /Rank · Upper back, Biceps/);
+
+  await byText(root, 'button', '+ Exercise').click();
+  await sheets().querySelector('.icon-btn').click(); // ✕
+  assert.equal(fieldInput(root, 'Exercise 2'), null, 'closing the picker adds nothing');
+
+  // own exercise: only offered when the library does not know the name
+  await byText(root, 'button', '+ Exercise').click();
+  await type(sheets().querySelector('input'), 'Bankdrücken');
+  assert.equal(results()[0], 'Bench press');
+  assert.doesNotMatch(sheets().textContent, /as your own exercise/);
+  await type(sheets().querySelector('input'), ' <b>Sled</b>  push ');
+  assert.match(sheets().textContent, /No exercise found/);
+  await byText(sheets(), 'button', 'Add “<b>Sled</b> push” as your own exercise').click();
+  assert.equal(fieldInput(root, 'Exercise 2').textContent, '<b>Sled</b> push', 'shown as text');
+  assert.match(root.textContent, /Own exercise, no rank/);
+
+  await choose(root, '<b>Sled</b> push', 'kh bank', 'Dumbbell bench press'); // change it
+  assert.equal(fieldInput(root, 'Exercise 2').textContent, 'Dumbbell bench press');
+  await byText(root, 'button', '+ Exercise').click();
+  await type(sheets().querySelector('input'), 'sled drag');
+  await byText(sheets(), 'button', 'Add “sled drag” as your own exercise').click();
+  await byText(root, 'button', 'Save plan').click();
+  training.unmount();
+
+  const [plan] = store.collection('training', 'plans').all();
+  assert.deepEqual(plan.days[0].exercises.map((e) => [e.name, e.exerciseId, e.sets]),
+    [['Pull-up', 'ex-pull-up', 3], ['Dumbbell bench press', 'ex-dumbbell-bench-press', 3], ['sled drag', 'ex-sled-drag', 3]]);
+  const next = openEditor(store);
+  await byText(next.root, 'button', '+ Exercise').click();
+  assert.equal(results()[0], 'sled drag', 'own exercises are found again, on top');
+  training.unmount();
+});
+
+test('an old plan with free text keeps its names and shows what they were assigned to', () => {
+  installDom();
+  const store = createStore({ backend: memoryBackend() });
+  const plan = store.collection('training', 'plans').put({ name: 'Alt', days: [{ id: 'd1', name: 'A', exercises: [
+    { exerciseId: 'ex-bankdrücken', name: 'Bankdrücken', sets: 3, reps: 8, restSec: 90 }, { exerciseId: 'ex-mein-gerät', name: 'Mein Gerät', sets: 3, reps: 8, restSec: 90 }] }] });
+  const ctx = context(store, 'training');
+  training.init(ctx);
+  const root = document.createElement('section');
+  training.mount(root, { ...ctx, params: ['plan', plan.id] });
+  assert.equal(fieldInput(root, 'Exercise 1').textContent, 'Bankdrücken');
+  assert.match(root.textContent, /Bench press · Rank · Chest, Triceps, Shoulders/);
+  assert.match(root.textContent, /Own exercise, no rank/);
   training.unmount();
 });
 

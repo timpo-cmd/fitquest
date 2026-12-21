@@ -22,7 +22,7 @@ Open <http://localhost:8080> and leave the terminal open (Ctrl+C stops). The ser
 
 1. **First start:** fill in the short profile; Nutrition gets calorie and macro goals from it (adjust under Nutrition → Goals).
 2. **Quick add** (or *Search* / *Barcode*) to log food. ☆ keeps a food under Favorites.
-3. **Training → New plan:** name the plan, the day and the exercises, *Save plan*.
+3. **Training → New plan:** name the plan and the day, *+ Exercise* searches the library (English, German or by muscle), *Save plan*.
 4. **Start** a day, enter weight and reps, tick ✓ per set, *Finish workout*.
 5. Records (PRs) need a baseline: they start with the **second** workout of an exercise.
 6. **Progress** ranks every lift from Unranked to Grandmaster (estimated 1RM vs. bodyweight, German or English
@@ -64,6 +64,7 @@ js/core/storage.js      versioned local storage + sync outbox
 js/core/sync.js         seam for a future server sync (inactive)
 js/core/router.js       hash router  #/<module>/<params>
 js/core/ui.js           shared UI components
+js/core/exercises.js    exercise library: names, muscles, rank standard, search
 js/modules/nutrition/   Nutrition module     (#/nutrition)
 js/modules/training/    Training module      (#/training)
 js/core/profile.js      shared profile + bodyweight log (read by all modules)

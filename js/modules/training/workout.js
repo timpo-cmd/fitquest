@@ -1,6 +1,10 @@
 // Workout mode: set logging with previous-session reference and rest timer. Owner: Training Developer.
+import { matchExercise } from '../../core/exercises.js';
 import { fromDisplayWeight, toDisplayWeight } from './logic.js';
 import { formatters, PR_LABELS } from './format.js';
+
+// What to type into the weight field, where it is not simply the weight on the bar.
+const LOAD_HINTS = { dumbbell: 'Weight per dumbbell', bodyweight: 'Added weight only, empty = bodyweight' };
 
 /** Renders the running workout into root. Returns a cleanup function (stops the clock). */
 export function renderWorkout(root, ctx, svc) {
@@ -42,12 +46,13 @@ export function renderWorkout(root, ctx, svc) {
   function setRow(a, ex, exIndex, set, setIndex, prs) {
     const label = `${ex.name} set ${setIndex + 1}`;
     const ref = ex.previous[setIndex];
+    const added = matchExercise(ex.name)?.load === 'bodyweight'; // pull-ups, dips
     const read = () => ({
       weightKg: weight.value.trim() === '' ? null : fromDisplayWeight(ui.parseNumber(weight.value), f.units),
       reps: reps.value.trim() === '' ? null : ui.parseNumber(reps.value),
     });
     const save = () => svc.setDraft(exIndex, setIndex, read());
-    const weight = ui.numberInput({ min: '0', placeholder: f.units, disabled: set.done, 'aria-label': `${label} weight in ${f.units}`,
+    const weight = ui.numberInput({ min: '0', placeholder: added ? `+${f.units}` : f.units, disabled: set.done, 'aria-label': `${label} weight in ${f.units}`,
       value: set.weightKg == null ? '' : ui.inputValue(toDisplayWeight(set.weightKg, f.units)), onInput: save });
     const reps = ui.numberInput({ min: '1', step: '1', inputmode: 'numeric', placeholder: 'reps', disabled: set.done,
       'aria-label': `${label} reps`, value: set.reps == null ? '' : String(set.reps), onInput: save });
@@ -63,21 +68,22 @@ export function renderWorkout(root, ctx, svc) {
               text: `${f.weight(weightKg)} for ${ex.name}? That is far more than usual. A typing error would change your rank.`,
             })) return;
             svc.logSet(exIndex, setIndex, { weightKg, reps: v.reps });
-            if (v.weightKg === null) ui.toast(`No weight entered: set ${setIndex + 1} is logged as bodyweight (0 kg).`, { variant: 'warning' });
+            if (v.weightKg === null && !added) ui.toast(`No weight entered: set ${setIndex + 1} is logged as bodyweight (0 kg).`, { variant: 'warning' });
           }
         } catch (e) { ui.toast(e.message, { variant: 'warning' }); return; }
         render(); tick();
       } }, '✓');
     // "Previous" column: last session's set; tapping it copies weight and reps into this set.
-    const refText = ref ? `${ui.fmt(toDisplayWeight(ref.weightKg, f.units), 2)} × ${ref.reps}` : '–';
+    const refWeight = ref && ui.fmt(toDisplayWeight(ref.weightKg, f.units), 2);
+    const refText = !ref ? '–' : `${!added ? refWeight : ref.weightKg > 0 ? `+${refWeight}` : 'BW'} × ${ref.reps}`;
     const previous = ref && !set.done
-      ? ui.h('button', { type: 'button', class: 'training-set__prev', 'aria-label': `Use last time for ${label}: ${f.set(ref)}`,
+      ? ui.h('button', { type: 'button', class: 'training-set__prev', 'aria-label': `Use last time for ${label}: ${f.set(ref, ex.name)}`,
         onClick: () => {
           weight.value = ui.inputValue(toDisplayWeight(ref.weightKg, f.units));
           reps.value = String(ref.reps);
           save();
         } }, refText)
-      : ui.h('span', { class: 'training-set__prev', 'aria-label': ref ? `Last time: ${f.set(ref)}` : 'No previous set' }, refText);
+      : ui.h('span', { class: 'training-set__prev', 'aria-label': ref ? `Last time: ${f.set(ref, ex.name)}` : 'No previous set' }, refText);
     return ui.h('div', { class: ['training-set', set.done && 'training-set--done'] },
       ui.h('span', { class: 'training-set__no' }, String(setIndex + 1)), previous, weight, reps, check,
       prs.length ? ui.h('div', { class: 'training-set__ref' }, prs.map((p) => ui.chip(`🏆 ${PR_LABELS[p.kind]}`, { accent: true }))) : null);
@@ -88,7 +94,9 @@ export function renderWorkout(root, ctx, svc) {
     const prs = svc.activePRs();
     ui.clear(body);
     a.exercises.forEach((ex, exIndex) => {
+      const hint = LOAD_HINTS[matchExercise(ex.name)?.load];
       body.append(ui.card({ title: ex.name, subtitle: `Target ${ex.targetSets}×${ex.targetReps} · rest ${ex.restSec}s`, class: 'training-ex' },
+        hint ? ui.h('p', { class: 'training-hint' }, hint) : null,
         ui.h('div', { class: 'training-set training-set--head', 'aria-hidden': 'true' },
           ui.h('span', {}, 'Set'), ui.h('span', {}, 'Previous'), ui.h('span', {}, f.units), ui.h('span', {}, 'Reps'), ui.h('span', {}, '✓')),
         ex.sets.map((set, setIndex) => setRow(a, ex, exIndex, set, setIndex,

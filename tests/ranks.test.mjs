@@ -5,7 +5,8 @@ import { createStore, memoryBackend } from '../js/core/storage.js';
 import { createBus } from '../js/core/events.js';
 import { createProfile, readonlyProfile } from '../js/core/profile.js';
 import { createTraining } from '../js/modules/training/service.js';
-import { normalizeName, matchStandard, thresholdsFor, STANDARDS } from '../js/modules/ranks/standards.js';
+import { normalizeName } from '../js/core/exercises.js';
+import { matchStandard, thresholdsFor, STANDARDS } from '../js/modules/ranks/standards.js';
 import { TIERS, epley, tierForRatio, computeRanks, previewSet, weightForRatio, strengthScore } from '../js/modules/ranks/logic.js';
 import { muscleRanks } from '../js/modules/ranks/muscles.js';
 import { createRanks } from '../js/modules/ranks/service.js';
@@ -27,7 +28,7 @@ test('small typos are tolerated, different lifts are not merged', () => {
   assert.equal(matchStandard('Front Squat')?.id, 'front-squat');
   assert.equal(matchStandard('Romanian Deadlift')?.id, 'rdl');
   assert.equal(matchStandard('Schrägbankdrücken')?.id, 'incline-bench');
-  assert.equal(matchStandard('Dumbbell Bench Press'), null, 'dumbbell bench has another standard than barbell bench');
+  assert.equal(matchStandard('Dumbbell Bench Press')?.id, 'db-bench', 'dumbbell bench has another standard than barbell bench');
   assert.equal(matchStandard('Bizeps Curls am Kabel'), null);
   assert.equal(matchStandard('Plank'), null);
   assert.equal(matchStandard(''), null);
@@ -143,10 +144,11 @@ test('bodyweight-only sets (0 kg) list the exercise but never rank it', () => {
   assert.equal(r.exercises[0].tier, 'unranked');
 });
 
-test('overall rank counts each standard lift once, even under two names', () => {
+test('two names of one lift are one exercise, and the overall rank counts it once', () => {
   const sets = [set('ex-bench-press', 'Bench Press', 100, 1), set('ex-bankdrucken', 'Bankdrücken', 60, 1), set('ex-squat', 'Squat', 120, 1)];
   const r = computeRanks({ sets, sex: 'male', bodyweightOn: bw80, latestBodyweight: bw80 });
-  assert.equal(r.exercises.length, 3, 'both names are listed');
+  assert.deepEqual(r.exercises.map((e) => [e.exerciseId, e.name, e.setCount]), [['ex-bench-press', 'Bankdrücken', 2], ['ex-squat', 'Squat', 1]],
+    'history joined under the shared key, shown with the name used last');
   assert.equal(r.overall.lifts, 2, 'bench counted once (best of both names)');
   const scores = ['bench', 'squat'].map((id) => { const x = tierForRatio(id === 'bench' ? 1.25 : 1.5, thresholdsFor(id, 'male')); return x.index + x.progress; });
   assert.equal(r.overall.tier, TIERS[Math.floor((scores[0] + scores[1]) / 2)].id);
@@ -324,6 +326,82 @@ test('a heavier set within the same tier reports "stronger"; a lighter set or mo
   } else assert.equal(gains.length, 0, 'a new tier is announced as rank-up instead');
 });
 
+// ---------- new standards: pull-up, dip, dumbbell bench, curls, leg curl ----------
+const rankOf = (name, weightKg, reps, { sex = 'male', bw = bw80 } = {}) =>
+  computeRanks({ sets: [set('ex-x', name, weightKg, reps)], sex, bodyweightOn: bw, latestBodyweight: bw }).exercises[0];
+
+test('pull-ups and dips count bodyweight + added weight, also without added weight', () => {
+  for (const [name, kg, reps, tier, e1rm] of [
+    ['Klimmzüge', 0, 1, 'bronze', 80], ['Pull-ups', 0, 9, 'gold', 104], ['Weighted pull-ups', 20, 8, 'platinum', 126.67], ['Chin-ups', 0, 9, 'gold', 104],
+    ['Dips', 0, 6, 'silver', 96], ['Dips', 40, 5, 'platinum', 140],
+  ]) {
+    const e = rankOf(name, kg, reps);
+    assert.deepEqual([e.tier, e.best.e1rm, e.best.weightKg], [tier, e1rm, kg], `${name} ${kg} × ${reps}`);
+    assert.equal(e.history[0].e1rm, e1rm);
+  }
+  for (const kg of [71.35, 63.7, 88.88, 57.3]) assert.equal(rankOf('Pull-up', 0, 9, { bw: () => ({ weightKg: kg }) }).tier, 'gold', `9 reps at ${kg} kg: no rounding loss`);
+  assert.equal(rankOf('Pull-up', 0, 1, { sex: 'female' }).tier, 'bronze');
+  assert.equal(rankOf('Pull-up', 0, 6, { sex: 'female' }).tier, 'gold');
+});
+
+test('the next pull-up tier is a gain in added weight at today\'s bodyweight', () => {
+  const e = rankOf('Pull-up', 0, 9); // 104 kg, Platinum = 120 kg
+  assert.deepEqual([e.nextTier, e.nextTargetKg, e.kgToNext], ['platinum', 120, 16]);
+  const later = computeRanks({ sets: [set('ex-x', 'Pull-up', 0, 9)], sex: 'male', bodyweightOn: bw80, latestBodyweight: () => ({ weightKg: 90 }) }).exercises[0];
+  assert.deepEqual([later.nextTargetKg, later.kgToNext], [135, 18]);
+});
+
+test('pull-ups without a bodyweight in the profile stay unranked and show no wrong 1RM', () => {
+  const none = () => null;
+  const e = computeRanks({ sets: [set('ex-x', 'Klimmzüge', 10, 5)], sex: 'male', bodyweightOn: none, latestBodyweight: none }).exercises[0];
+  assert.deepEqual([e.tier, e.needsProfile, e.best, e.history[0].e1rm, e.setCount], ['unranked', true, null, 0, 1]);
+});
+
+test('dumbbell lifts (one dumbbell), curls and leg curl have their own standards for men and women', () => {
+  for (const [name, kg, male, female] of [
+    ['Kurzhantelbankdrücken', 32, 'gold', 'diamond'], ['KH Curls', 16, 'gold', 'platinum'], ['Bizepscurls', 32, 'gold', 'platinum'],
+    ['SZ-Curls', 44, 'platinum', 'master'], ['Beinbeuger', 48, 'gold', 'platinum'],
+  ]) {
+    assert.equal(rankOf(name, kg, 1).tier, male, name);
+    assert.equal(rankOf(name, kg, 1, { sex: 'female' }).tier, female, `${name} (female)`);
+  }
+  assert.equal(rankOf('KH Curls', 16, 1).load, 'dumbbell');
+  for (const name of ['Hammer curl', 'Kabelcurls', 'Machine curl', 'Assisted pull-up', 'Mein Gerät']) assert.equal(rankOf(name, 40, 5).tier, null, name);
+});
+
+test('tiers announced under the old free-text ids do not look like a drop and a rise after the update', () => {
+  const s = setup();
+  onboard(s.profile);
+  benchDay(s.training);
+  s.training.logSet(0, 0, { weightKg: 100, reps: 5 });
+  s.training.finishWorkout();
+  s.ranks.stop();
+  const tier = bench(s.ranks).tier;
+  s.scoped('ranks').doc('tiers', { local: true }).set({ 'ex-bankdrücken': tier }); // as the version before the library wrote it
+  const before = s.tierEvents().length;
+  const next = createRanks({ db: s.scoped('ranks'), bus: s.bus, profile: readonlyProfile(s.profile) });
+  assert.deepEqual(next.refresh(), []);
+  assert.equal(s.tierEvents().length, before);
+  assert.deepEqual(s.scoped('ranks').doc('tiers', { local: true }).get(), { 'ex-bench-press': tier });
+});
+
+test('Bankdrücken and Bench press share one rank live; the logged ids stay as typed', () => {
+  const s = setup();
+  onboard(s.profile);
+  const changes = [];
+  s.ranks.onChange((c) => changes.push(c.exerciseId));
+  const plan = s.training.savePlan({ name: 'P', days: [{ name: 'A', exercises: [
+    { name: 'Bankdrücken', sets: 1, reps: 5, restSec: 0 }, { name: 'Bench press', sets: 1, reps: 5, restSec: 0 }] }] });
+  s.training.startWorkout(plan.id, plan.days[0].id);
+  s.training.logSet(0, 0, { weightKg: 60, reps: 5 });
+  s.training.logSet(1, 0, { weightKg: 100, reps: 5 });
+  assert.equal(s.ranks.view().exercises.length, 1);
+  assert.equal(bench(s.ranks).setCount, 2);
+  assert.deepEqual([...new Set(changes)], ['ex-bench-press']);
+  s.training.unlogSet(1, 0);
+  assert.equal(bench(s.ranks).best.weightKg, 60, 'only the set of the second name is taken back');
+});
+
 // ---------- #/progress screen + rank-up animation ----------
 import { installDom } from './fake-dom.mjs';
 import * as ui from '../js/core/ui.js';
@@ -485,5 +563,33 @@ test('the muscle map shows the female figure for a female profile and switches w
   fig = root.querySelector('.ranks-muscles__figure');
   assert.doesNotMatch(fig.innerHTML, /id="fq-f-/, 'male figure after switching');
   assert.match(fig.getAttribute('aria-label'), /male figure/);
+  ranksModule.unmount();
+});
+
+test('#/progress shows pull-ups with added weight and dumbbell lifts per dumbbell; the slider moves the added weight', () => {
+  const a = app();
+  onboard(a.profile);
+  const plan = a.training.savePlan({ name: 'Mix', days: [{ name: 'A', exercises: [
+    { name: 'Klimmzüge', sets: 2, reps: 8, restSec: 0 }, { name: 'Dumbbell bench press', sets: 1, reps: 8, restSec: 0 }] }] });
+  a.training.startWorkout(plan.id, plan.days[0].id);
+  a.training.logSet(0, 0, { weightKg: 0, reps: 9 });
+  let root = a.mount();
+  assert.match(root.textContent, /Estimated 1-rep max incl\. bodyweight/);
+  assert.match(root.textContent, /Best set bodyweight × 9/);
+  assert.match(root.textContent, /\+16 kg to Platinum \(1RM 120 kg\)/);
+  assert.match(root.querySelector('.ranks-try').textContent, /bodyweight × 9/);
+  assert.match(root.querySelector('.ranks-try').textContent, /Platinum at \+12\.5 kg × 9/);
+  const range = root.querySelector('.ranks-try__range');
+  range.value = '12.5';
+  range.fire('input');
+  assert.match(root.querySelector('.ranks-try').textContent, /Platinum unlocked: lift \+12\.5 kg/);
+  ranksModule.unmount();
+  a.training.logSet(0, 1, { weightKg: 20, reps: 8 });
+  a.training.logSet(1, 0, { weightKg: 30, reps: 8 });
+  root = a.mount();
+  assert.match(root.textContent, /Best set \+20 kg × 8/);
+  assert.match(root.textContent, /Estimated 1-rep max per dumbbell/);
+  assert.match(root.querySelector('.ranks-muscles__figure').getAttribute('aria-label'), /Biceps Platinum/);
+  assert.doesNotMatch(root.textContent, /null|undefined|NaN/);
   ranksModule.unmount();
 });

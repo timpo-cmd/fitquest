@@ -21,7 +21,7 @@ component, a new `<link>` in `index.html`)? Write it on BRETT.md; the owner make
 | `tests/profile.test.mjs` (new), `tests/nutrition.test.mjs`, `tests/app.test.mjs`, `tests/ui.test.mjs`, `tests/robustness.test.mjs`, `tests/analyze.test.mjs`, `tests/fixtures/**` | Onboarding Developer | `app.test.mjs` boots the app: adapt it when the first-start redirect lands |
 | `docs/profile.md` (new) | Onboarding Developer | onboarding flow + formulas |
 | `index.html`, `manifest.webmanifest`, `icons/*`, `serve.js`, `start.cmd`, `package.json`, `.gitignore` | Architect – frozen | changes via BRETT.md (later: Fix Developer) |
-| `js/app.js`, `js/core/contract.js`, `js/core/events.js`, `js/core/router.js`, `js/core/ui.js`, `js/core/sync.js`, `js/core/profile.js` | Architect – frozen | contract changes by agreement on BRETT.md, `contract.js` + `docs/CONTRACT.md` together |
+| `js/app.js`, `js/core/contract.js`, `js/core/events.js`, `js/core/router.js`, `js/core/ui.js`, `js/core/sync.js`, `js/core/profile.js`, `js/core/exercises.js` | Architect – frozen | contract changes by agreement on BRETT.md, `contract.js` + `docs/CONTRACT.md` together |
 | `css/base.css`, `docs/CONTRACT.md`, `docs/OWNERSHIP.md` | Architect – frozen | |
 | `tests/core.test.mjs`, `tests/profile-core.test.mjs`, `tests/shell-hooks.test.mjs`, `tests/integration.test.mjs`, `tests/fake-dom.mjs` | Architect – frozen | |
 

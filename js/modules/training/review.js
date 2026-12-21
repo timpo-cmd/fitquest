@@ -1,5 +1,6 @@
 // History and progress charts. Owner: Training Developer.
-import { exerciseSeries, toDisplayWeight, volumeOf } from './logic.js';
+import { matchExercise } from '../../core/exercises.js';
+import { exerciseSeries, keyOf, toDisplayWeight, volumeOf } from './logic.js';
 import { formatters, PR_LABELS } from './format.js';
 // Trophies only for strength records (weight, reps, 1RM), not for session volume, which grows by just doing more sets.
 const strengthPRs = (w) => (w.prs ?? []).filter((p) => p.kind !== 'volume');
@@ -36,12 +37,12 @@ export function renderDetail(root, ctx, svc, id) {
     ...w.exercises.map((ex) => ui.card({
       title: ex.name, subtitle: f.volume(volumeOf(ex.sets)),
       actions: ui.button({ label: 'Chart', size: 'sm', variant: 'ghost', ariaLabel: `Chart of ${ex.name}`,
-        onClick: () => ctx.navigate(`training/progress/${encodeURIComponent(ex.exerciseId)}`) }),
+        onClick: () => ctx.navigate(`training/progress/${encodeURIComponent(keyOf(ex))}`) }),
     }, ui.list(ex.sets.map((s, i) => ui.listItem({
       title: `Set ${i + 1}`,
-      trail: ui.h('span', { class: 'training-trail' }, f.set(s),
+      trail: ui.h('span', { class: 'training-trail' }, f.set(s, ex.name),
         ui.h('button', { type: 'button', class: 'icon-btn', 'aria-label': `Delete ${ex.name} set ${i + 1}`, onClick: async () => {
-          if (!await ui.confirmDialog({ title: 'Delete set?', text: `${ex.name}: ${f.set(s)} disappears from history, records and ranks.`, confirmLabel: 'Delete', danger: true })) return;
+          if (!await ui.confirmDialog({ title: 'Delete set?', text: `${ex.name}: ${f.set(s, ex.name)} disappears from history, records and ranks.`, confirmLabel: 'Delete', danger: true })) return;
           svc.deleteSet(w.id, ex.exerciseId, s.setIndex);
           ctx.navigate(svc.workout(w.id) ? `training/history/${w.id}` : 'training/history');
         } }, '✕')),
@@ -97,7 +98,7 @@ export function renderProgress(box, ctx, svc, wanted) {
   const f = formatters(ctx);
   const workouts = svc.workouts();
   const names = new Map(); // newest name wins (workouts are newest first)
-  for (const w of workouts) for (const e of w.exercises) if (!names.has(e.exerciseId)) names.set(e.exerciseId, e.name);
+  for (const w of workouts) for (const e of w.exercises) if (!names.has(keyOf(e))) names.set(keyOf(e), e.name);
   if (!names.size) {
     box.append(ui.card({}, ui.emptyState({ title: 'No progress yet', text: 'Finish a workout to see charts and records.' })));
     return;
@@ -112,13 +113,15 @@ export function renderProgress(box, ctx, svc, wanted) {
 
   function render() {
     ui.clear(out);
-    const series = exerciseSeries(workouts, exerciseId);
+    const name = names.get(exerciseId);
+    const added = matchExercise(name)?.load === 'bodyweight';
+    const series = exerciseSeries(workouts, exerciseId, (date) => svc.baseKg(name, date));
     const best = (k) => Math.max(...series.map((p) => p[k]));
     const loaded = best('weight') > 0;
     metric ??= loaded ? 'weight' : 'reps';
     const metrics = {
-      weight: { label: 'Weight', title: 'Top weight', format: f.weight },
-      e1rm: { label: '1RM', title: 'Estimated 1RM', format: f.weight },
+      weight: { label: 'Weight', title: added ? 'Top added weight' : 'Top weight', format: f.weight },
+      e1rm: { label: '1RM', title: added ? 'Estimated 1RM incl. bodyweight' : 'Estimated 1RM', format: f.weight },
       volume: { label: 'Volume', title: 'Session volume', format: f.volume },
       reps: { label: 'Reps', title: 'Most reps in a set', format: (v) => `${ui.fmt(v)} reps` },
     };
@@ -128,8 +131,8 @@ export function renderProgress(box, ctx, svc, wanted) {
     const readout = ui.h('p', { class: 'training-readout', 'aria-live': 'polite' });
     out.append(
       ui.card({ title: 'Records' }, ui.h('div', { class: 'fq-grid' },
-        ui.stat({ label: PR_LABELS.weight, value: f.weight(best('weight')) }),
-        ui.stat({ label: PR_LABELS.e1rm, value: f.weight(best('e1rm')) }),
+        ui.stat({ label: added ? 'Most added weight' : PR_LABELS.weight, value: f.weight(best('weight')) }),
+        ui.stat({ label: added ? '1RM incl. bodyweight' : PR_LABELS.e1rm, value: f.weight(best('e1rm')) }),
         ui.stat({ label: PR_LABELS.reps, value: String(best('reps')) }),
         ui.stat({ label: PR_LABELS.volume, value: f.volume(best('volume')) }))),
       ui.segmented({ label: 'Chart value', value: metric, onChange: (v) => { metric = v; render(); },

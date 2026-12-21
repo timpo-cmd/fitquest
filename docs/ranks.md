@@ -1,17 +1,18 @@
 # Strength ranks (`#/progress`)
 
-Owner: Rank Developer. Code: `js/modules/ranks/` (`standards.js` lifts + names, `logic.js` tiers + 1RM,
-`service.js` events → sets → ranks, `views.js` screen + rank-up, `ranks.js` module). Tests: `tests/ranks.test.mjs`.
+Owner: Rank Developer. Code: `js/modules/ranks/` (`standards.js` thresholds, `logic.js` tiers + 1RM,
+`service.js` events → sets → ranks, `muscles.js` muscle map, `views.js` screen + rank-up, `ranks.js` module). Tests: `tests/ranks.test.mjs`.
 Replaces the old gamification (XP, levels, badges, streaks, HUD, confetti/rockets), which is deleted.
 
 ## What the screen shows
 - Every exercise with at least one logged set, most recently trained first: tier emblem + name, **estimated 1RM**
   (Epley) and the set it came from, a bar towards the next tier with the 1RM needed for it at today's bodyweight,
   and a collapsible history (best 1RM and number of sets per day).
-- Exercises without a standard (e.g. curls, pull-ups) show 1RM and history only. Sets with 0 kg (bodyweight) are
-  listed but carry no 1RM.
-- **Overall rank** on top: mean of (tier index + progress) over the standard lifts trained, each lift counted once
-  (two names of one lift, e.g. "Bench Press" and "Bankdrücken", count as the better of the two).
+- Exercises without a standard (e.g. cable curls, own exercises) show 1RM and history only. Sets with 0 kg are listed
+  but carry no 1RM, except for pull-ups and dips (see Calculation).
+- All names of one exercise ("Bench Press", "Bankdrücken") are one card, titled with the name used last.
+- **Overall rank** on top: mean of (tier index + progress) over the standard lifts trained, each standard counted once
+  (e.g. Deadlift and Sumo deadlift count as the better of the two).
 - Without sex or bodyweight in the profile every standard lift is Unranked and the screen links to the profile.
 
 ## Tiers (`ranks.tier.changed` → `tier`)
@@ -22,6 +23,10 @@ hexagon (Platinum, Diamond with rays), star in a hexagon (Master, Grandmaster wi
 
 ## Calculation
 - 1RM of a set = Epley: `kg × (1 + reps / 30)`, a single = the weight. Only sets with weight > 0 and reps ≥ 1.
+- **Pull-ups, chin-ups, dips:** the logged weight is only the added weight; 1RM = Epley of (bodyweight on that day + added
+  weight). Sets with 0 kg rank too: one clean pull-up at 80 kg = 80 kg = Bronze, 9 = 104 kg = Gold, 8 with +20 kg = Platinum.
+  Without a bodyweight in the profile they stay Unranked without a 1RM.
+- **Dumbbell lifts:** the logged weight, the 1RM and the standard are the weight of **one** dumbbell.
 - Ratio of a set = its 1RM ÷ bodyweight on the day of the set (`ctx.profile.bodyweightOn(date)`); the set with the
   best ratio sets the tier. The target for the next tier uses the latest bodyweight.
 - Re-ranked on every `training.set.logged/unlogged`, `training.workout.discarded/deleted`, `profile.updated` and
@@ -42,22 +47,36 @@ hexagon (Platinum, Diamond with rays), star in a hexagon (Master, Grandmaster wi
 | Incline bench press | 0.4 | 0.6 | 0.85 | 1.05 | 1.25 | 1.5 | 1.7 | 0.6 |
 | Hip thrust | 0.75 | 1.0 | 1.5 | 2.0 | 2.5 | 3.0 | 3.5 | 0.8 |
 | Leg press | 1.0 | 1.5 | 2.0 | 2.75 | 3.5 | 4.25 | 5.0 | 0.8 |
+| Barbell curl (also EZ bar) | 0.2 | 0.3 | 0.4 | 0.55 | 0.7 | 0.85 | 1.0 | 0.6 |
+| Leg curl (machine) | 0.3 | 0.45 | 0.6 | 0.8 | 1.0 | 1.2 | 1.4 | 0.7 |
+| Pull-up, chin-up (bodyweight + added) | 1.0 | 1.15 | 1.3 | 1.5 | 1.7 | 1.9 | 2.1 | 0.9 |
+| Dip (bodyweight + added) | 1.0 | 1.2 | 1.4 | 1.65 | 1.9 | 2.15 | 2.4 | 0.9 |
+| Dumbbell bench press (one dumbbell) | 0.2 | 0.3 | 0.4 | 0.5 | 0.6 | 0.7 | 0.8 | 0.6 |
+| Dumbbell curl (one dumbbell) | 0.1 | 0.15 | 0.2 | 0.28 | 0.36 | 0.44 | 0.52 | 0.6 |
 
 Rough guide values in the spirit of common beginner → elite strength tables (no age adjustment); tune in
-`standards.js` only together with this table.
+`standards.js` only together with this table. Leg press and leg curl depend on the machine: compare only with yourself.
 
-## Name matching (`matchStandard`)
-Lower case, `ß → ss`, accents removed and `ä/ae → a`, `ö/oe → o`, `ü/ue → u` (both sides), punctuation ignored,
-filler words dropped (barbell, Langhantel, LH, mit, with, am, flat, standing …). Then exact alias match (German and
-English, e.g. Bankdrücken, Flachbankdrücken, Kniebeuge(n), Kreuzheben, Schulterdrücken, Langhantelrudern,
-Schrägbankdrücken, Beinpresse, Hüftstoß), else up to 1 typo (5–8 letters) or 2 (9+), only if one lift is closest.
-Variants with other equipment ("Dumbbell Bench Press", "KH Bankdrücken", "Kabelrudern", SZ bar, Smith machine) deliberately
-match nothing: a name with such a word is rejected before the typo tolerance. "LH Rudern" only matches exactly.
+## Exercise library and name matching (`js/core/exercises.js`)
+The library maps every exercise to its standard (if there is one) and its muscles; `matchStandard(name)` and the muscle
+map read it. Nothing of it is stored: a name is looked up when it is read, so old free-text names keep working.
+Several exercises can share a standard (Sumo deadlift → Deadlift, Chin-up → Pull-up, EZ-bar curl → Barbell curl): each
+has its own card and history, the overall rank counts the standard once.
+
+`matchExercise(name)`: lower case, `ß → ss`, accents removed and `ä/ae → a`, `ö/oe → o`, `ü/ue → u` (both sides), punctuation
+ignored, filler words dropped (barbell, Langhantel, LH, mit, with, am, flat, standing …). Then exact alias match (German
+and English), else up to 1 typo (5–8 letters) or 2 (9+), only if one exercise is closest. No match is better than a wrong one:
+- Implements (dumbbell = KH/DB/Kurzhantel, kettlebell, EZ = SZ, cable, machine, Smith) must be the same on both sides:
+  "KH Bankdrücken" is the dumbbell bench press, "Dumbbell deadlift" matches nothing.
+- So must words that make it another exercise (French, decline, negative, hack, assisted, band, triceps …).
+- "Curls" without an implement is the barbell curl (its standard is the stricter one, so it never ranks too high).
+- An alias starting with `=` ("LH Rudern") only matches exactly.
 
 ## Data and no double counting
 - `fq:d:ranks:ledger` (device-only): one entry per set slot `workoutId|exerciseId|setIndex` – re-checking a set
   replaces it, unchecking removes it, discarding/deleting a workout removes all its sets. `fq:d:ranks:tiers`
-  (device-only): the tiers already announced.
+  (device-only): the tiers already announced, per `exerciseKey(name)`; entries under the old free-text ids are moved to the
+  shared key on start, so the library does not cause false drops.
 - History from before this module (and workouts brought in by a backup import): on `app.ready`, training's
   `reconcile()` sends `training.set.logged` once per set of every finished workout it has not announced on this
   device, with the extra fields `date` (workout day) and `backfill: true` (contract allows extra fields); workouts

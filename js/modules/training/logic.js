@@ -1,4 +1,5 @@
 // Pure training logic (no DOM, no storage). Owner: Training Developer. Weights are always kg here.
+import { exerciseIdFor, exerciseKey } from '../../core/exercises.js';
 
 const EPS = 0.01;
 const LB_PER_KG = 2.2046226218;
@@ -7,15 +8,14 @@ const round = (n, d = 2) => Math.round(n * 10 ** d) / 10 ** d;
 export const toDisplayWeight = (kg, units) => round(units === 'lb' ? kg * LB_PER_KG : kg);
 export const fromDisplayWeight = (v, units) => (units === 'lb' ? round(v / LB_PER_KG, 3) : v);
 
-/** Exercises are identified by name, so history is shared across plans and days. */
-export function exerciseIdFor(name) {
-  const norm = String(name).trim().toLowerCase().replace(/\s+/g, ' ');
-  const slug = norm.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '');
-  return `ex-${slug || [...norm].map((c) => c.codePointAt(0).toString(16)).join('-')}`;
-}
+/** Exercises are identified by name, so history is shared across plans and days (all names of one exercise: exerciseKey). */
+export { exerciseIdFor };
 
-/** Estimated one-rep max (Epley). */
-export const e1rm = (weightKg, reps) => round(reps <= 1 ? weightKg : weightKg * (1 + reps / 30));
+/** History key of a stored or planned exercise ({ name, exerciseId }). */
+export const keyOf = (ex) => (ex.name ? exerciseKey(ex.name) : ex.exerciseId);
+
+/** Estimated one-rep max (Epley). baseKg = bodyweight for pull-ups and dips, where weightKg is only the added weight. */
+export const e1rm = (weightKg, reps, baseKg = 0) => round(reps <= 1 ? weightKg + baseKg : (weightKg + baseKg) * (1 + reps / 30));
 
 export const volumeOf = (sets) => round(sets.reduce((sum, s) => sum + s.weightKg * s.reps, 0));
 
@@ -26,8 +26,9 @@ const max = (list) => list.reduce((m, n) => Math.max(m, n), 0);
  * history: one array of sets per earlier finished session of this exercise;
  * current: sets of this exercise already done in the running workout.
  * Without an earlier session there is no baseline and therefore no PR.
+ * baseKg: see e1rm. One value for all sets, so gaining bodyweight alone is never a record.
  */
-export function detectPRs({ history, current, set }) {
+export function detectPRs({ history, current, set, baseKg = 0 }) {
   const past = history.filter((sets) => sets.length);
   if (!past.length) return [];
   const all = [...past.flat(), ...current];
@@ -37,8 +38,8 @@ export function detectPRs({ history, current, set }) {
   const bestWeight = max(all.map((s) => s.weightKg));
   if (set.weightKg > bestWeight + EPS) add('weight', set.weightKg, bestWeight, 'kg');
 
-  const est = e1rm(set.weightKg, set.reps);
-  const bestEst = max(all.map((s) => e1rm(s.weightKg, s.reps)));
+  const est = e1rm(set.weightKg, set.reps, baseKg);
+  const bestEst = max(all.map((s) => e1rm(s.weightKg, s.reps, baseKg)));
   if (bestEst > 0 && est > bestEst + EPS) add('e1rm', est, bestEst, 'kg');
 
   const comparable = all.filter((s) => s.weightKg >= set.weightKg - EPS);
@@ -54,27 +55,27 @@ export function detectPRs({ history, current, set }) {
 
 const chronological = (workouts) => [...workouts].sort((a, b) => a.startedAt - b.startedAt);
 
-/** One entry per finished workout that contains the exercise, oldest first. */
-export function sessionsOf(workouts, exerciseId) {
+/** One entry per finished workout that contains the exercise (key = keyOf), oldest first. */
+export function sessionsOf(workouts, key) {
   return chronological(workouts).flatMap((w) => {
-    const sets = w.exercises.filter((e) => e.exerciseId === exerciseId).flatMap((e) => e.sets);
+    const sets = w.exercises.filter((e) => keyOf(e) === key).flatMap((e) => e.sets);
     return sets.length ? [{ workout: w, sets }] : [];
   });
 }
 
-export function previousSets(workouts, exerciseId) {
-  const last = sessionsOf(workouts, exerciseId).at(-1);
+export function previousSets(workouts, key) {
+  const last = sessionsOf(workouts, key).at(-1);
   return last ? last.sets.map(({ weightKg, reps }) => ({ weightKg, reps })) : [];
 }
 
-/** Chart data: best weight / reps / e1rm and total volume per session. */
-export function exerciseSeries(workouts, exerciseId) {
-  return sessionsOf(workouts, exerciseId).map(({ workout, sets }) => ({
+/** Chart data: best weight / reps / e1rm and total volume per session. baseOn(date) = baseKg of e1rm on that day. */
+export function exerciseSeries(workouts, key, baseOn = () => 0) {
+  return sessionsOf(workouts, key).map(({ workout, sets }) => ({
     startedAt: workout.startedAt,
     date: workout.date,
     weight: max(sets.map((s) => s.weightKg)),
     reps: max(sets.map((s) => s.reps)),
-    e1rm: max(sets.map((s) => e1rm(s.weightKg, s.reps))),
+    e1rm: max(sets.map((s) => e1rm(s.weightKg, s.reps, baseOn(workout.date)))),
     volume: volumeOf(sets),
   }));
 }

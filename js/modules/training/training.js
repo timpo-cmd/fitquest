@@ -10,7 +10,7 @@ import { renderHistory, renderDetail, renderProgress } from './review.js';
 
 const ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 7v10M18 7v10M3 9v6M21 9v6M6 12h12"/></svg>';
 
-const FILES = ['logic.js', 'service.js', 'format.js', 'plans.js', 'workout.js', 'review.js'];
+const FILES = ['logic.js', 'service.js', 'format.js', 'plans.js', 'picker.js', 'workout.js', 'review.js'];
 let svc = null;
 let stopView = null; // timers of the workout view
 let offSettings = null;
@@ -31,7 +31,7 @@ export default {
   icon: ICON,
 
   init(ctx) {
-    svc = createTraining({ db: ctx.db, bus: ctx.bus });
+    svc = createTraining({ db: ctx.db, bus: ctx.bus, bodyweightOn: (date) => ctx.profile?.bodyweightOn(date) });
     // once all modules listen: announce finished workouts this device never sent as live events (history, imports)
     ctx.bus.on('app.ready', () => {
       try { svc.reconcile(); } catch (err) { console.error('[training] history catch-up failed', err); }

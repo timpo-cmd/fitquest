@@ -1,9 +1,11 @@
 // Ranks service: collects the real logged sets from training events and keeps the ranks current (no DOM).
 // Owner: Rank Developer. Storage (namespace "ranks", both device-only and derived – rebuilt from training on boot):
 //   doc ledger { sets: { '<workoutId>|<exerciseId>|<setIndex>': { workoutId, exerciseId, name, setIndex, reps, weightKg, date } } }
-//   doc tiers  { '<exerciseId>': '<tier id>' }  = tiers already announced with ranks.tier.changed (unranked = absent)
+//   doc tiers  { '<exercise key>': '<tier id>' }  = tiers already announced with ranks.tier.changed (unranked = absent)
+//   (key = exerciseKey(name), shared by all names of one exercise; the ledger keeps the raw exerciseId of training)
 // One record per set slot: re-checking a set replaces it, unchecking / discarding / deleting removes it,
 // so nothing is ever counted twice.
+import { exerciseKey } from '../../core/exercises.js';
 import { localDay } from '../../core/profile.js';
 import { computeRanks, tierIndex } from './logic.js';
 
@@ -29,6 +31,20 @@ export function createRanks({ db, bus, profile }) {
       latestBodyweight: () => profile.latestBodyweight(),
     });
   }
+
+  /** Tiers announced under a raw exerciseId (before the exercise library, or a name the library learned later) move to the
+   *  shared key, the best one wins. Otherwise the update would look like a drop of one name and a rise of the other. */
+  function rekeyTiers() {
+    const old = tiersDoc.get({}) ?? {};
+    const keys = new Map(Object.values(ledger().sets).filter((s) => s.name).map((s) => [s.exerciseId, exerciseKey(s.name)]));
+    const next = {};
+    for (const [id, tier] of Object.entries(old)) {
+      const key = keys.get(id) ?? id;
+      if (!next[key] || tierIndex(tier) > tierIndex(next[key])) next[key] = tier;
+    }
+    if (Object.keys(old).some((id) => (keys.get(id) ?? id) !== id)) tiersDoc.set(next);
+  }
+  rekeyTiers();
 
   /** Compares the current tiers with the announced ones, emits ranks.tier.changed for each difference. */
   function announce({ live, before = null }) {
@@ -67,8 +83,9 @@ export function createRanks({ db, bus, profile }) {
   const handlers = {
     'training.set.logged': (env) => {
       const p = env.payload;
+      const key = exerciseKey(p.exerciseName);
       const beforeAll = p.backfill ? null : scores();
-      const before = gainListeners.size ? beforeAll?.get(p.exerciseId)?.score ?? null : null;
+      const before = gainListeners.size ? beforeAll?.get(key)?.score ?? null : null;
       editLedger((sets) => {
         sets[slotKey(p)] = {
           workoutId: p.workoutId, exerciseId: p.exerciseId, name: p.exerciseName, setIndex: p.setIndex,
@@ -76,8 +93,8 @@ export function createRanks({ db, bus, profile }) {
         };
       });
       if (before !== null) {
-        const now = scores().get(p.exerciseId);
-        if (now && now.score > before && tierIndex(now.tier) === tierIndex(tiersDoc.get({})[p.exerciseId] ?? 'unranked')) {
+        const now = scores().get(key);
+        if (now && now.score > before && tierIndex(now.tier) === tierIndex(tiersDoc.get({})[key] ?? 'unranked')) {
           const gain = { exerciseId: now.exerciseId, exerciseName: now.name, tier: now.tier, score: now.score, gain: now.score - before,
             nextTier: now.nextTier, kgToNext: now.kgToNext };
           for (const fn of [...gainListeners]) { try { fn(gain); } catch (err) { console.error('[ranks] listener failed', err); } }

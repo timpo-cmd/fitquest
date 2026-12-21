@@ -101,7 +101,8 @@ test('F1: "12,5" g protein in Quick add logs 12.5 g, not 125', async () => {
 // ---------- F2 dumbbell names ----------
 test('F2: dumbbell and other-equipment names never get a barbell rank', () => {
   for (const name of ['KH Bankdrücken', 'KH-Bankdrücken', 'KHBankdrücken', 'Bankdrücken KH', 'Bankdrücken mit KH', 'DB Bench Press',
-    'KH Schrägbankdrücken', 'KH Schulterdrücken', 'KH Kreuzheben', 'KH Kniebeugen', 'DB Deadlift', 'Kurz Hantel Bankdrücken',
+    'Kurz Hantel Bankdrücken']) assert.equal(matchStandard(name)?.id, 'db-bench', name);
+  for (const name of ['KH Schrägbankdrücken', 'KH Schulterdrücken', 'KH Kreuzheben', 'KH Kniebeugen', 'DB Deadlift',
     'Kettlebell Deadlift', 'SZ Bankdrücken', 'Smith Squat', 'Latrudern']) {
     assert.equal(matchStandard(name), null, name);
   }
@@ -199,11 +200,27 @@ test('F4: the next open sets take the weight over, follow a correction and keep 
 });
 
 test('F4: checking a set without a weight says that it counts as bodyweight', async () => {
-  const s = workoutScreen('Klimmzüge');
+  const s = workoutScreen('Liegestütze');
   await s.check(1);
   assert.match(s.document.getElementById('toasts').textContent, /bodyweight \(0 kg\)/);
   assert.equal(s.of('training.set.logged')[0].payload.weightKg, 0);
   s.stop();
+});
+
+test('pull-ups: an empty weight is normal (bodyweight), the screen asks for the added weight only', async () => {
+  const s = workoutScreen('Klimmzüge');
+  assert.match(s.root.textContent, /Added weight only, empty = bodyweight/);
+  assert.equal(s.input('1 weight in kg').getAttribute('placeholder'), '+kg');
+  await s.check(1);
+  assert.equal(s.document.getElementById('toasts').textContent.includes('No weight entered'), false);
+  assert.equal(s.of('training.set.logged')[0].payload.weightKg, 0);
+  s.stop();
+  const db = workoutScreen('KH Bankdrücken');
+  assert.match(db.root.textContent, /Weight per dumbbell/);
+  db.stop();
+  const bar = workoutScreen('Bankdrücken');
+  assert.doesNotMatch(bar.root.textContent, /per dumbbell|Added weight/);
+  bar.stop();
 });
 
 // ---------- F5 plausibility ----------
@@ -251,16 +268,19 @@ test('F11: dates are shown in the language of the app', () => {
   assert.equal(ui.fmtDate('2026-12-20', { day: 'numeric', month: 'long' }), '20 December');
 });
 
-test('F13: every suggested exercise name has a strength standard', () => {
+test('F13: every exercise marked "Rank" in the picker has a strength standard', async () => {
   const document = installDom();
   const e = env();
   const ctx = e.ctx('training');
   training.init(ctx);
   const root = document.createElement('section');
   training.mount(root, { ...ctx, params: ['plan', 'new'] });
-  const names = root.querySelectorAll('datalist')[0].childNodes.map((o) => o.getAttribute('value'));
-  assert.ok(names.length >= 10);
-  for (const name of names) assert.ok(matchStandard(name), name);
-  assert.ok(root.querySelectorAll('input').some((i) => i.getAttribute('list') === 'training-exercise-names'));
+  await byText(root, 'button', '+ Exercise').click();
+  const items = document.getElementById('sheets').querySelectorAll('.training-picker__item');
+  assert.ok(items.length >= 70);
+  const nameOf = (i) => i.querySelector('.training-picker__name').textContent;
+  const ranked = items.filter((i) => i.querySelector('.fq-chip'));
+  assert.ok(ranked.length >= 16);
+  for (const i of items) assert.equal(!!matchStandard(nameOf(i)), ranked.includes(i), nameOf(i));
   training.unmount();
 });

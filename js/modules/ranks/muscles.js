@@ -1,34 +1,15 @@
 // Ranks: muscle map data (pure, no DOM). Owner: Rank Developer.
 // Each ranked lift trains some muscle groups; a group takes the best tier of the lifts that train it.
 // Groups without a ranked lift (abs, calves, forearms …) are not drawn in a tier colour: no strength standard measures them.
+import { EXERCISES, MUSCLE_LABELS } from '../../core/exercises.js';
 import { TIERS } from './logic.js';
 
-export const MUSCLES = [
-  { id: 'chest', label: 'Chest' },
-  { id: 'shoulders', label: 'Shoulders' },
-  { id: 'triceps', label: 'Triceps' },
-  { id: 'biceps', label: 'Biceps' },
-  { id: 'traps', label: 'Traps' },
-  { id: 'lats', label: 'Upper back' },
-  { id: 'lowerback', label: 'Lower back' },
-  { id: 'glutes', label: 'Glutes' },
-  { id: 'quads', label: 'Quads' },
-  { id: 'hamstrings', label: 'Hamstrings' },
-];
+/** The groups drawn in the figure (muscle-art.js). */
+export const MUSCLES = ['chest', 'shoulders', 'triceps', 'biceps', 'traps', 'lats', 'lowerback', 'glutes', 'quads', 'hamstrings']
+  .map((id) => ({ id, label: MUSCLE_LABELS[id] }));
 
-/** Which muscle groups a standard lift trains (main movers only). */
-export const LIFT_MUSCLES = {
-  bench: ['chest', 'triceps', 'shoulders'],
-  'incline-bench': ['chest', 'shoulders', 'triceps'],
-  ohp: ['shoulders', 'triceps'],
-  row: ['lats', 'biceps'],
-  squat: ['quads', 'glutes'],
-  'front-squat': ['quads', 'glutes'],
-  'leg-press': ['quads', 'glutes'],
-  deadlift: ['hamstrings', 'glutes', 'lowerback', 'traps'],
-  rdl: ['hamstrings', 'glutes', 'lowerback'],
-  'hip-thrust': ['glutes'],
-};
+/** Which muscle groups a standard lift trains (main movers only), from the exercise library. */
+export const LIFT_MUSCLES = Object.fromEntries(EXERCISES.filter((e) => e.standard).map((e) => [e.standard, e.muscles]));
 
 /** [{ id, label, tier, tierIndex, lifts: [names] }] – tier null when no ranked lift trains the group yet. */
 export function muscleRanks(exercises) {
