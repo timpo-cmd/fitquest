@@ -18,8 +18,10 @@ const PLAIN = {
 export const DEFAULT_PACE = { cut: 0.5, maintain: 0, bulk: 0.25 };
 export const PACES = [0.25, 0.5, 0.75, 1];
 
-export const toDisplayWeight = (kg, units) => round1(units === 'lb' ? kg / KG_PER_LB : kg);
-export const toKg = (value, units) => round1(units === 'lb' ? value * KG_PER_LB : value);
+export const fromKg = (kg, units) => (units === 'lb' ? kg / KG_PER_LB : kg);
+export const toDisplayWeight = (kg, units) => round1(fromKg(kg, units));
+/** kg are kept to 0.1 as typed; lb to 0.01 kg, because 0.1 kg is too coarse to show the same lb again (171 → 171.1). */
+export const toKg = (value, units) => (units === 'lb' ? Math.round(value * KG_PER_LB * 100) / 100 : round1(value));
 
 /** Form values (strings) for an existing, partial or missing profile. */
 export function draftFrom(p, latest, units) {
@@ -31,6 +33,7 @@ export function draftFrom(p, latest, units) {
     birthDate: p?.birthDate ?? '',
     heightCm: p?.heightCm != null ? String(p.heightCm) : '',
     weight: latest ? inputValue(toDisplayWeight(latest.weightKg, units)) : '',
+    goalWeight: p?.goalWeightKg != null ? inputValue(toDisplayWeight(p.goalWeightKg, units)) : '',
     weightUnit: units,
     activity: p?.activity ?? 'light',
     goal,
@@ -62,7 +65,12 @@ export function parseForm(draft, { units, requireWeight = true }) {
   if (draft.heightCm !== '') patch.heightCm = parseNumber(draft.heightCm);
   patch.weeklyPaceKg = draft.goal === 'maintain' ? 0 : Number(draft.pace);
 
+  // optional; an empty field removes it. Not a base of the calorie goals (nutrition/tracker.js, BASIS_FIELDS).
+  const goalWeight = String(draft.goalWeight ?? '').trim() ? parseWeight(draft.goalWeight, units) : { kg: null };
+  if (!goalWeight.error && draft.goalWeight !== undefined) patch.goalWeightKg = goalWeight.kg;
+
   const errors = validateProfile(patch, { requireAll: true }).map((e) => PLAIN[e.split(':')[0]] ?? e);
+  if (goalWeight.error) errors.push(`Enter a goal ${goalWeight.error}, or leave it empty.`);
   let weightKg = null;
   if (requireWeight) {
     const w = parseWeight(draft.weight, units);

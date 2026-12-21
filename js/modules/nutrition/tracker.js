@@ -1,11 +1,12 @@
 // Nutrition data + events. Owner: Nutrition Developer. No DOM, so it runs in node tests.
-// Storage (namespace "nutrition"): entries, foods (collections); goals, goalsBasis, reached, closed (docs).
+// Everything that belongs to one tap is written in one db.transaction: all of it or nothing. Events follow after that.
+// Storage (namespace "nutrition"): entries, foods, meals (collections, meals: see meals.js); goals, goalsBasis, reached, closed (docs).
 import { MEAL_GROUPS } from '../../core/contract.js';
 import { todayKey } from '../../core/ui.js';
-import { MACRO_KEYS, sumMacros, scaleMacros, round1, calcGoals } from './logic.js';
+import { MACRO_KEYS, MAX, sumMacros, scaleMacros, round1, calcGoals, checkAmount, checkGoals, checkValues } from './logic.js';
+import { createMeals, itemValues } from './meals.js';
 
 export const DEFAULT_GOALS = Object.freeze({ calories: 2200, protein: 130, carbs: 250, fat: 70 });
-const MAX = { calories: 20000, protein: 2000, carbs: 2000, fat: 2000 };
 const RECENT_LIMIT = 10;
 // Profile fields the goals depend on. Bodyweight is left out on purpose: a new weigh-in only offers new goals
 // (profile screen), which it asks for by changing goalsRequestedAt.
@@ -14,6 +15,7 @@ const BASIS_FIELDS = ['sex', 'heightCm', 'activity', 'goal', 'weeklyPaceKg', 'bi
 export function createTracker({ db, bus, profile, today = () => todayKey(), now = () => Date.now() }) {
   const entriesCol = db.collection('entries');
   const foodsCol = db.collection('foods');
+  const meals = createMeals({ db });
   const goalsDoc = db.doc('goals');
   const reachedDoc = db.doc('reached');
   const closedDoc = db.doc('closed');
@@ -23,29 +25,44 @@ export function createTracker({ db, bus, profile, today = () => todayKey(), now 
   const entries = (date = today()) => entriesCol.where((e) => e.date === date);
   const totals = (date = today()) => sumMacros(entries(date));
 
-  function checkGoals(date) {
+  /** Remembers the macros that reached their goal today for the first time. Returns the events to send. */
+  function markReached(date) {
     const all = reachedDoc.get({});
     const done = new Set(all[date] ?? []);
     const t = totals(date);
     const g = goals();
     const fresh = MACRO_KEYS.filter((k) => !done.has(k) && t[k] >= g[k]);
-    if (!fresh.length) return;
     // only the last 30 days are remembered
-    reachedDoc.set(Object.fromEntries([...Object.entries({ ...all, [date]: [...done, ...fresh] })].sort().slice(-30)));
-    for (const macro of fresh) bus.emit('nutrition.goal.reached', { date, macro, value: t[macro], goal: g[macro] });
+    if (fresh.length) reachedDoc.set(Object.fromEntries([...Object.entries({ ...all, [date]: [...done, ...fresh] })].sort().slice(-30)));
+    return fresh.map((macro) => ({ date, macro, value: t[macro], goal: g[macro] }));
   }
 
-  function add({ mealGroup, name, values, servings, foodId, viaQuickAdd, viaPhoto }) {
+  /**
+   * Logs the (checked) items of one tap. All or nothing: if storing fails, everything is as before and nobody was told.
+   * items: [{ name, values, servings, food?, basis?, amount? }], food = { food, amount } to remember under recents
+   */
+  function addAll(items, { mealGroup, viaQuickAdd, viaPhoto }) {
     const date = today();
-    const macros = Object.fromEntries(MACRO_KEYS.map((k) => [k, round1(values[k])]));
-    const entry = entriesCol.put({ date, mealGroup, name, ...macros, servings, ...(foodId ? { foodId } : {}) });
-    bus.emit('nutrition.meal.logged', {
-      entryId: entry.id, date, mealGroup, name, ...macros, servings,
-      ...(foodId ? { foodId } : {}), ...(viaQuickAdd ? { viaQuickAdd: true } : {}),
-      ...(viaPhoto ? { viaPhoto: true } : {}),
+    const at = now();
+    const { stored, reached } = db.transaction(() => {
+      const list = items.map(({ name, values, servings, food, basis, amount }, i) => {
+        const known = food ? remember(food.food, food.amount) : null;
+        const macros = Object.fromEntries(MACRO_KEYS.map((k) => [k, round1(values[k])]));
+        // one millisecond apart: entries are listed by createdAt, so the foods of a meal keep their order
+        return entriesCol.put({ createdAt: at + i, date, mealGroup, name: known?.name ?? name, ...macros, servings,
+          ...(basis ? { basis, amount } : {}), ...(known ? { foodId: known.id } : {}) });
+      });
+      return { stored: list, reached: markReached(date) };
     });
-    checkGoals(date);
-    return entry;
+    for (const e of stored) {
+      bus.emit('nutrition.meal.logged', {
+        entryId: e.id, date, mealGroup, name: e.name, ...Object.fromEntries(MACRO_KEYS.map((k) => [k, e[k]])), servings: e.servings,
+        ...(e.foodId ? { foodId: e.foodId } : {}), ...(viaQuickAdd ? { viaQuickAdd: true } : {}),
+        ...(viaPhoto ? { viaPhoto: true } : {}),
+      });
+    }
+    for (const r of reached) bus.emit('nutrition.goal.reached', r);
+    return stored;
   }
 
   function assertGroup(mealGroup) {
@@ -74,22 +91,11 @@ export function createTracker({ db, bus, profile, today = () => todayKey(), now 
 
   function logFood(food, { amount, mealGroup }) {
     assertGroup(mealGroup);
-    if (!Number.isFinite(amount) || amount <= 0 || amount > 10000) throw new RangeError('Enter an amount above 0.');
+    checkAmount(amount);
     const kcal = food.per.calories;
     if (!Number.isFinite(kcal) || kcal < 0 || kcal > MAX.calories) throw new RangeError('Enter the calories first: this product has no calorie value.');
     const { servings, ...values } = scaleMacros(food, amount);
-    const stored = remember(food, amount);
-    return add({ mealGroup, name: stored.name, values, servings, foodId: stored.id });
-  }
-
-  function assertValues(input) {
-    const values = {};
-    for (const k of MACRO_KEYS) {
-      const v = input[k] ?? 0;
-      if (!Number.isFinite(v) || v < 0 || v > MAX[k]) throw new RangeError(`Enter a valid value for ${k}.`);
-      values[k] = v;
-    }
-    return values;
+    return addAll([{ values, servings, basis: food.basis, amount, food: { food, amount } }], { mealGroup })[0];
   }
 
   /** The confirmed items of one photo. All are checked before the first one is written. */
@@ -98,34 +104,41 @@ export function createTracker({ db, bus, profile, today = () => todayKey(), now 
     if (!items.length) throw new RangeError('There is nothing to log.');
     const checked = items.map((item) => ({
       name: String(item.name ?? '').trim().slice(0, 120) || 'Photo food',
-      values: assertValues(item),
+      values: checkValues(item),
     }));
-    return checked.map((c) => add({ mealGroup, ...c, servings: 1, viaPhoto: true }));
+    return addAll(checked.map((c) => ({ ...c, servings: 1 })), { mealGroup, viaPhoto: true });
+  }
+
+  /** All foods of a saved meal, by default into the meal of the day it was saved from. */
+  function logMeal(id, { mealGroup } = {}) {
+    const meal = meals.get(id);
+    if (!meal) throw new RangeError('This meal no longer exists.');
+    const group = mealGroup ?? meal.mealGroup;
+    assertGroup(group);
+    return addAll(meal.items.map((item) => ({
+      name: item.name, values: checkValues(itemValues(item)), basis: item.basis, amount: item.amount,
+      servings: Math.round((item.basis === '100g' ? item.amount / 100 : item.amount) * 100) / 100,
+    })), { mealGroup: group });
   }
 
   function quickAdd({ mealGroup, name = '', ...input }) {
     assertGroup(mealGroup);
-    const values = assertValues(input);
+    const values = checkValues(input);
     if (MACRO_KEYS.every((k) => values[k] === 0)) throw new RangeError('Enter calories or at least one macro.');
     const label = String(name).trim().slice(0, 120);
-    const food = label ? remember({ name: label, basis: 'portion', per: values }, 1) : null;
-    return add({ mealGroup, name: label || 'Quick add', values, servings: 1, foodId: food?.id, viaQuickAdd: true });
+    const food = label ? { food: { name: label, basis: 'portion', per: values }, amount: 1 } : null;
+    return addAll([{ name: 'Quick add', values, servings: 1, food }], { mealGroup, viaQuickAdd: true })[0];
   }
 
-  function removeEntry(id) {
-    const entry = entriesCol.get(id);
-    if (!entry || !entriesCol.remove(id)) return false;
-    bus.emit('nutrition.meal.removed', { entryId: id, date: entry.date });
-    return true;
+  /** Removes these entries together. Ids that are already gone are skipped. Returns how many were removed. */
+  function removeEntries(ids) {
+    const gone = db.transaction(() => ids.map((id) => entriesCol.get(id)).filter((e) => e && entriesCol.remove(e.id)));
+    for (const e of gone) bus.emit('nutrition.meal.removed', { entryId: e.id, date: e.date });
+    return gone.length;
   }
 
   function saveGoals(next, source) {
-    const clean = {};
-    for (const k of MACRO_KEYS) {
-      const v = next[k];
-      if (!Number.isFinite(v) || v <= 0 || v > MAX[k]) throw new RangeError(`Enter a ${k} goal above 0.`);
-      clean[k] = Math.round(v);
-    }
+    const clean = checkGoals(next);
     goalsDoc.set(clean);
     bus.emit('nutrition.goals.updated', source ? { ...clean, source } : clean);
     return clean;
@@ -165,7 +178,12 @@ export function createTracker({ db, bus, profile, today = () => todayKey(), now 
     logFood,
     quickAdd,
     logPhoto,
-    removeEntry,
+    logMeal,
+    meals,
+    removeEntry: (id) => removeEntries([id]) > 0,
+    removeEntries,
+    entriesBetween: (from, to) => entriesCol.where((e) => e.date >= from && e.date <= to),
+    firstDate: () => entriesCol.all().reduce((min, e) => (min && min <= e.date ? min : e.date), null),
     closeDay,
     recents: () => foodsCol.all().sort(byRecent).slice(0, RECENT_LIMIT),
     favorites: () => foodsCol.where((f) => f.favorite).sort((a, b) => a.name.localeCompare(b.name)),

@@ -100,7 +100,7 @@ function setup() {
   const bus = createBus({ store });
   const events = [];
   bus.on('*', (e) => events.push(e));
-  const scoped = (module) => ({ doc: (n, o) => store.doc(module, n, o), collection: (n, o) => store.collection(module, n, o) });
+  const scoped = (module) => ({ doc: (n, o) => store.doc(module, n, o), transaction: (fn) => store.transaction(fn), collection: (n, o) => store.collection(module, n, o) });
   const tracker = createTracker({ db: scoped('nutrition'), bus });
   const logged = () => events.filter((e) => e.type === 'nutrition.meal.logged').map((e) => e.payload);
   return { backend, store, bus, events, tracker, db: scoped('nutrition'), logged };

@@ -21,3 +21,34 @@
 .nutrition-item .fq-list-item__title { white-space: normal; overflow-wrap: anywhere; }
 .nutrition-item .fq-list-item__main { min-width: 0; grid-template-columns: minmax(0, 1fr); display: grid; gap: var(--fq-s2); justify-items: start; }
 .nutrition-unsure { color: var(--fq-amber); }
+
+/* saved meals */
+.nutrition-undo { display: flex; align-items: center; justify-content: space-between; gap: var(--fq-s3); margin: var(--fq-s2) 0; padding: var(--fq-s2) var(--fq-s3); border-radius: var(--fq-r-md); background: var(--fq-surface-2); font-size: var(--fq-fs-sm); }
+.nutrition-undo > span { min-width: 0; overflow-wrap: anywhere; }
+.nutrition-saved { margin-top: var(--fq-s5); }
+.nutrition-saved h3 { margin: 0; font-size: var(--fq-fs-md); }
+.nutrition-meal-item { align-items: flex-end; }
+.nutrition-meal-item .fq-field { flex: 1; }
+.nutrition-meal-item .fq-field__label { overflow-wrap: anywhere; }
+
+/* week overview (#/nutrition/week/<Monday>) */
+.nutrition-week__nav { display: flex; align-items: center; justify-content: space-between; gap: var(--fq-s2); }
+.nutrition-week__nav h2 { margin: 0; font-size: var(--fq-fs-md); text-align: center; font-variant-numeric: tabular-nums; }
+.nutrition-week__table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.nutrition-week__table th, .nutrition-week__table td { padding: var(--fq-s2) 0; text-align: right; border-bottom: 1px solid var(--fq-border); }
+.nutrition-week__table tr > :first-child { text-align: left; }
+.nutrition-week__table th { font-weight: 400; color: var(--fq-text-muted); }
+.nutrition-week__table thead th { font-size: var(--fq-fs-xs); }
+.nutrition-week__table tbody td:nth-child(2) { font-weight: var(--fq-fw-bold); }
+.nutrition-week__table tbody td:last-child { color: var(--fq-text-muted); }
+.nutrition-week__table tbody tr:last-child > * { border-bottom: 0; }
+.nutrition-week__days { list-style: none; margin: 0; padding: 0; }
+.nutrition-week__day { display: grid; grid-template-columns: 4.6rem minmax(0, 1fr) 5.2rem; align-items: center; gap: var(--fq-s2); min-height: 48px; font-size: var(--fq-fs-sm); }
+.nutrition-week__date { display: grid; }
+.nutrition-week__today { font-size: var(--fq-fs-xs); color: var(--fq-text-muted); }
+.nutrition-week__track { position: relative; height: 32px; }
+.nutrition-week__track::after { content: ""; position: absolute; top: 0; bottom: 0; left: min(var(--goal), calc(100% - 1px)); width: 1px; background: var(--fq-text-muted); }
+.nutrition-week__bar { position: absolute; left: 0; top: 9px; height: 14px; width: var(--w); min-width: 2px; border-radius: 0 4px 4px 0; background: var(--fq-macro-calories); }
+.nutrition-week__day.is-today .nutrition-week__bar { opacity: .45; }
+.nutrition-week__kcal { text-align: right; font-variant-numeric: tabular-nums; }
+.nutrition-week__day.is-none .nutrition-week__kcal, .nutrition-week__day.is-future { color: var(--fq-text-muted); }

@@ -13,6 +13,31 @@ const MIN_KCAL = { male: 1500, female: 1200 };
 
 export const round1 = (n) => Math.round((Number(n) || 0) * 10) / 10;
 
+export const MAX = { calories: 20000, protein: 2000, carbs: 2000, fat: 2000 };
+
+/** → the four values (missing = 0); throws if one is not a number in range. */
+export function checkValues(input) {
+  const values = {};
+  for (const k of MACRO_KEYS) {
+    const v = input[k] ?? 0;
+    if (!Number.isFinite(v) || v < 0 || v > MAX[k]) throw new RangeError(`Enter a valid value for ${k}.`);
+    values[k] = v;
+  }
+  return values;
+}
+
+/** A daily goal: whole numbers above 0. */
+export function checkGoals(input) {
+  return Object.fromEntries(MACRO_KEYS.map((k) => {
+    if (!Number.isFinite(input[k]) || input[k] <= 0 || input[k] > MAX[k]) throw new RangeError(`Enter a ${k} goal above 0.`);
+    return [k, Math.round(input[k])];
+  }));
+}
+
+export function checkAmount(amount) {
+  if (!Number.isFinite(amount) || amount <= 0 || amount > 10000) throw new RangeError('Enter an amount above 0.');
+}
+
 export function sumMacros(entries) {
   return Object.fromEntries(MACRO_KEYS.map((k) => [k, round1(entries.reduce((s, e) => s + (Number(e[k]) || 0), 0))]));
 }

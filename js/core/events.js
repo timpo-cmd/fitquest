@@ -31,7 +31,8 @@ export function createBus({ store = null, now = () => Date.now(), onListenerErro
     history.push(env);
     if (history.length > HISTORY_LIMIT) history = history.slice(-HISTORY_LIMIT);
     // hundreds of backfilled events can come in a row at a start: they are stored together with the next other event
-    if (logDoc && !payload.backfill) logDoc.set(history);
+    // (the log is only a record: if the storage is full, the listeners still have to hear of what happened)
+    if (logDoc && !payload.backfill) try { logDoc.set(history); } catch (err) { reportError(err, env); }
     for (const key of [type, '*']) {
       for (const fn of [...(handlers.get(key) ?? [])]) {
         try { fn(env); } catch (err) { reportError(err, env); }

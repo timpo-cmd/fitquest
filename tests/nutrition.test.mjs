@@ -17,6 +17,7 @@ function setup({ day = '2026-12-19', backend = memoryBackend() } = {}) {
   const db = {
     collection: (n, o) => store.collection('nutrition', n, o),
     doc: (n, o) => store.doc('nutrition', n, o),
+    transaction: (fn) => store.transaction(fn),
   };
   const tracker = createTracker({ db, bus, today: () => state.day, now: () => ++t });
   return { tracker, bus, events, backend, state, of: (type) => events.filter((e) => e.type === type).map((e) => e.payload) };

@@ -43,7 +43,7 @@ The storage namespace `gamification` of the removed module stays valid only so t
 | Key | What |
 |---|---|
 | `ctx.bus` | `on(type\|'*', fn) → off`, `once`, `emit(type, payload)`, `history(type?)` |
-| `ctx.db` | storage **scoped to the own module**: `collection(name, {local?})`, `doc(name, {local?})`, `migrate({ [version]: fn })` |
+| `ctx.db` | storage **scoped to the own module**: `collection(name, {local?})`, `doc(name, {local?})`, `migrate({ [version]: fn })`, `transaction(fn)` (several writes, all or nothing, see 3) |
 | `ctx.ui` | shared components (`js/core/ui.js`): `h, clear, screenHead, card, button, progressBar, ring, stat, list, listItem, chip, segmented, field, input, numberInput, emptyState, toast, sheet, confirmDialog, placeholder, todayKey, addDays, fmt, fmtDuration, motionAllowed` |
 | `ctx.contract` | `EVENTS, validateEvent, MEAL_GROUPS, MACROS, PR_KINDS, SEXES, ACTIVITY_LEVELS, BODY_GOALS, CONTRACT_VERSION` |
 | `ctx.profile` | shared profile (see 3a). Every module: `get(), isComplete(), ageOn(date?), bodyweightLog(), latestBodyweight(), bodyweightOn(date)` (frozen, read-only). The **profile** module additionally gets `save(patch)`, `logBodyweight(kg, { date?, source? })`, `removeBodyweight(date)` |
@@ -82,7 +82,7 @@ Types: `string`, `number` (finite), `int` (integer ≥ 0), `date` (YYYY-MM-DD), 
 | Event | Payload | When |
 |---|---|---|
 | `nutrition.goals.updated` | `calories, protein, carbs, fat: number` (kcal / g), `source?: enum:manual\|profile` (`profile` = computed from the profile) | goals saved |
-| `nutrition.meal.logged` | `entryId: string`, `date: date`, `mealGroup: enum:breakfast\|lunch\|dinner\|snack`, `name: string`, `calories, protein, carbs, fat: number` (totals of this entry), `foodId?: string`, `servings?: number`, `viaQuickAdd?: bool`, `viaPhoto?: bool` (confirmed photo result; small XP bonus) | each food entry added |
+| `nutrition.meal.logged` | `entryId: string`, `date: date`, `mealGroup: enum:breakfast\|lunch\|dinner\|snack`, `name: string`, `calories, protein, carbs, fat: number` (totals of this entry), `foodId?: string`, `servings?: number`, `viaQuickAdd?: bool`, `viaPhoto?: bool` (confirmed photo result; small XP bonus) | each food entry added; for a photo or a saved meal one event per food, sent after all of them are stored |
 | `nutrition.meal.removed` | `entryId: string`, `date: date` | entry deleted |
 | `nutrition.goal.reached` | `date: date`, `macro: enum:calories\|protein\|carbs\|fat`, `value: number`, `goal: number` | first time on a day a macro reaches its goal (once per day+macro) |
 | `nutrition.day.closed` | `date: date`, `calories, protein, carbs, fat: number`, `goalsMet: array` (macro names) | optional: first app start on a later day, summary of the previous logged day |
@@ -120,12 +120,16 @@ Types: `string`, `number` (finite), `int` (integer ≥ 0), `date` (YYYY-MM-DD), 
   (+1 per write), `deletedAt: null`. `remove(id)` writes a **tombstone** (`deletedAt`), never hard-deletes.
   `get(id)`, `all({includeDeleted})` (sorted by createdAt), `where(fn)`, `purge(olderThanMs)` (sync only).
 - **Doc** = one value (settings, goals, totals): `get(default)`, `set(v)`, `update(fn, default)`, `meta()`.
+- **All or nothing:** every `put`, `remove` and `set` either stores record and outbox entry or changes nothing and throws
+  "Not saved: the storage of this device is full or blocked." For several writes that belong together use
+  `ctx.db.transaction(() => {...})` (synchronous): if one fails, every key gets back exactly what it held before.
+  Check the input before, and **send events only after** the transaction, never inside it.
 - `{ local: true }` = device-only data, never goes to the outbox (e.g. UI state, running rest timer, event log).
 - **Versioning:** `fq:meta.schemaVersion` (core, `SCHEMA_VERSION`) + per-module version. A module changes its data
   shape with `ctx.db.migrate({ 2: (store) => {...}, 3: ... })` in `init`; each step runs once, in order.
 - Backup: settings sheet → export/import JSON (`store.exportAll/importAll`), "Reset all data" (`clearAll`). Both go
   through the outbox. Import queues a `put` / `delete` for every record or doc that differs (records missing from an
-  imported collection become tombstones) and keeps this device's `deviceId` and pending changes. Reset turns every
+  imported collection become tombstones; a collection or doc that is not in the backup at all stays) and keeps this device's `deviceId` and pending changes. Reset turns every
   synced record into an empty tombstone and every synced doc into `{ value: null, deletedAt }` (`get` then returns its
   default). Device-only names are listed in `LOCAL_KEYS`; add new `{ local: true }` names there (a test checks).
 - Records must be plain JSON (no Dates/functions). Keep collections modest (localStorage ~5 MB); a workout history of
@@ -134,8 +138,8 @@ Types: `string`, `number` (finite), `int` (integer ≥ 0), `date` (YYYY-MM-DD), 
 ### 3a. Shared profile (`js/core/profile.js`, namespace `profile`, synced)
 | Name | Kind | Content |
 |---|---|---|
-| `profile` | doc | `{ name?, sex, birthDate? \| age? + ageAsOf?, heightCm, activity, goal, weeklyPaceKg, completedAt? }` – `sex: female\|male`, `birthDate` YYYY-MM-DD (age 13–100) **or** `age` (int, 13–100; `ageAsOf` = day it was given, so it ages), `heightCm` 100–250, `activity: sedentary\|light\|moderate\|active\|athlete`, `goal: cut\|maintain\|bulk`, `weeklyPaceKg` 0–1.5, `completedAt` (ts) set by onboarding when finished |
-| `bodyweight` | collection | `{ id: 'bw-<date>', date, weightKg (25–350), source? }` – one entry per local day; **current bodyweight = latest entry** (not stored in the profile doc) |
+| `profile` | doc | `{ name?, sex, birthDate? \| age? + ageAsOf?, heightCm, activity, goal, weeklyPaceKg, goalWeightKg?, completedAt? }` – `sex: female\|male`, `birthDate` YYYY-MM-DD (age 13–100) **or** `age` (int, 13–100; `ageAsOf` = day it was given, so it ages), `heightCm` 100–250, `activity: sedentary\|light\|moderate\|active\|athlete`, `goal: cut\|maintain\|bulk`, `weeklyPaceKg` 0–1.5, `goalWeightKg` 25–350 (optional, only for the forecast on the profile screen, never a base of the calorie goals), `completedAt` (ts) set by onboarding when finished |
+| `bodyweight` | collection | `{ id: 'bw-<date>', date, weightKg (25–350, stored to 0.01 kg: typed kg are rounded to 0.1, lb to 0.01 kg so the same lb are shown again), source? }` – one entry per local day; **current bodyweight = latest entry** (not stored in the profile doc) |
 
 `isComplete()` = all required fields valid + `completedAt` + at least one bodyweight entry. `save(patch)` merges (`null`
 deletes a field; giving `birthDate` drops `age`), throws on invalid values and writes nothing then. `bodyweightOn(date)`
@@ -171,7 +175,8 @@ The `prs` stored in a workout are kept for older app versions and are not shown.
 | Namespace | Name | Kind | Content |
 |---|---|---|---|
 | nutrition | `goals` | doc | `{ calories, protein, carbs, fat }` |
-| nutrition | `entries` | collection | `{ date, mealGroup, name, calories, protein, carbs, fat, foodId?, servings }` |
+| nutrition | `entries` | collection | `{ date, mealGroup, name, calories, protein, carbs, fat, foodId?, servings, basis?, amount? }` – `basis: 100g\|portion` and `amount` (g or portions) since saved meals; missing in older entries, quick adds and photos |
+| nutrition | `meals` | collection | saved meals `{ name, mealGroup, items: [{ id, name, basis, amount, base: { amount, calories, protein, carbs, fat } }] }` – own values, no link to foods or entries (`js/modules/nutrition/meals.js`) |
 | nutrition | `foods` | collection | favorites / recent foods `{ name, per: {calories,…}, favorite, lastUsedAt }` |
 | training | `plans` | collection | `{ name, days: [{ id, name, exercises: [{ exerciseId, name, sets, reps, repsMax?, restSec }] }] }` (`repsMax` = upper end of a rep range; missing = fixed number) |
 | training | `workouts` | collection | `{ planId, dayId, startedAt, finishedAt, sets: [{ exerciseId, setIndex, reps, weightKg }] }` |

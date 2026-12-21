@@ -65,6 +65,7 @@ js/core/sync.js         seam for a future server sync (inactive)
 js/core/router.js       hash router  #/<module>/<params>
 js/core/ui.js           shared UI components
 js/core/exercises.js    exercise library: names, muscles, rank standard, search
+js/core/chart.js        line chart (exercise detail page, weight trend)
 js/modules/nutrition/   Nutrition module     (#/nutrition)
 js/modules/training/    Training module      (#/training)
 js/core/profile.js      shared profile + bodyweight log (read by all modules)

@@ -4,13 +4,16 @@ Decided with the owner on 2026-12-20/21. Build these in their own sessions (mode
 
 ## Wanted (functional, not design)
 10. Shareable rank card: image with rank, score and muscle map, generated on the device.
-11. Bodyweight trend (moving average) + forecast to the goal weight.
-12. Saved meals ("My breakfast" in one tap) + weekly macro overview.
 14. Sync phone <-> PC (js/core/sync.js is prepared), free of charge only.
 16. Backup reminder when the last export is older than 2 weeks.
 17. Photo analysis online (needs a backend): clarify costs first.
 
 ## Done
+11. Weight trend and forecast (2026-12-21): card "Weight trend" in the profile, optional goal weight; rules in docs/profile.md.
+12. Saved meals (2026-12-21): "Save as meal" below a meal, tab "Meals" and "+ Add" log it with one tap; "Undo" stands in the list
+    right below it (no floating button, so it covers nothing). A second tap within 0.6 s counts as a double tap.
+    Weekly overview (2026-12-21): `#/nutrition/week/<Monday>`; the average counts finished days with entries only.
+    Goals of earlier days are not stored, therefore "Current goal". Writes are all or nothing since then (`transaction`).
 1. Exercise detail page (2026-12-21): `#/progress/<exercise key>`, opened from the Ranks tab and from a finished workout; chart
    (score / est. 1RM), best sets, rank-ups, all sets. "Back" returns to where it was opened from (`ctx.back`).
 9. Rank history (2026-12-21): calculated from the logged sets with the bodyweight of their day, nothing extra is stored.

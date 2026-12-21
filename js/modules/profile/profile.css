@@ -6,3 +6,15 @@
 .profile-offer { display: grid; gap: var(--fq-s2); margin-top: var(--fq-s3); padding: var(--fq-s3); border: 1px solid var(--fq-profile); border-radius: var(--fq-r-sm); }
 /* every tab leads back here until the setup is saved, so the tab bar is not offered */
 .app:has(.profile-setup) .tabbar { display: none; }
+
+/* weight trend: chart (js/core/chart.js), legend, pace and forecast */
+.profile-trend { margin-top: var(--fq-s3); }
+.profile-legend { list-style: none; margin: var(--fq-s2) 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--fq-s1) var(--fq-s4); font-size: var(--fq-fs-xs); color: var(--fq-text-muted); }
+.profile-legend li { display: flex; align-items: center; gap: var(--fq-s2); }
+.profile-legend__point { width: 7px; height: 7px; border-radius: 50%; background: var(--fq-text-muted); }
+.profile-legend__line { width: 18px; border-top: 2px solid var(--fq-accent); }
+.profile-legend__line--gap { border-top-style: dashed; }
+.profile-outlook { display: grid; gap: var(--fq-s1); margin-top: var(--fq-s4); }
+.profile-outlook p { margin: 0; }
+.profile-pace { font-size: var(--fq-fs-lg); font-weight: var(--fq-fw-bold); font-variant-numeric: tabular-nums; }
+.profile-pace span { font-size: var(--fq-fs-sm); font-weight: 400; color: var(--fq-text-muted); }

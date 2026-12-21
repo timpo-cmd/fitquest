@@ -16,7 +16,7 @@ function context(store, module) {
   const bus = createBus({ store });
   return {
     ui, bus,
-    db: { doc: (n, o) => store.doc(module, n, o), collection: (n, o) => store.collection(module, n, o) },
+    db: { transaction: (fn) => store.transaction(fn), doc: (n, o) => store.doc(module, n, o), collection: (n, o) => store.collection(module, n, o) },
     navigate() {},
     settings: { get: () => ({ units: 'kg' }) },
   };

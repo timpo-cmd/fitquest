@@ -11,7 +11,7 @@ import { createTraining } from '../js/modules/training/service.js';
 import trainingModule from '../js/modules/training/training.js';
 import { computeRanks, tierIndex } from '../js/modules/ranks/logic.js';
 import { createRanks } from '../js/modules/ranks/service.js';
-import { dateLabels, niceTicks, progressChart } from '../js/modules/ranks/chart.js';
+import { dateLabels, niceTicks, progressChart } from '../js/core/chart.js';
 import ranksModule from '../js/modules/ranks/ranks.js';
 
 const TODAY = '2026-12-20';
@@ -228,7 +228,7 @@ function pages(s) {
 }
 const sets = (root) => root.querySelectorAll('.ranks-sets').map((d) => d.childNodes.map((c) => c.textContent));
 const listRow = (root, title) => root.querySelectorAll('.fq-list-item').find((li) => li.querySelector('.fq-list-item__title').textContent === title)?.textContent;
-const axisTexts = (root) => root.querySelectorAll('.ranks-chart__axis').map((t) => t.textContent);
+const axisTexts = (root) => root.querySelectorAll('.fq-chart__axis').map((t) => t.textContent);
 
 test('detail page of pull-ups: added weight, 1RM with bodyweight, rank and score as in the Ranks tab', async () => {
   const s = device();
@@ -245,11 +245,11 @@ test('detail page of pull-ups: added weight, 1RM with bodyweight, rank and score
   assert.deepEqual(sets(root), [['+10 kg × 8', 'bodyweight × 9'], ['bodyweight × 8', 'bodyweight × 6']]);
   assert.match(listRow(root, 'Heaviest set'), /1 Dec 2026\+10 kg × 8/);
   assert.match(listRow(root, 'Best est. 1RM incl. bodyweight'), /1 Dec 2026114 kg/);
-  assert.match(root.querySelector('.ranks-chart__last').textContent, /^\d{3}$/);
+  assert.match(root.querySelector('.fq-chart__last').textContent, /^\d{3}$/);
   await byText(root, 'button', 'Est. 1RM').click();
-  assert.equal(root.querySelector('.ranks-chart__last').textContent, '114 kg');
+  assert.equal(root.querySelector('.fq-chart__last').textContent, '114 kg');
   s.bus.emit('app.settings.changed', { units: 'kg', reducedMotion: false });
-  assert.equal(root.querySelector('.ranks-chart__last').textContent, '114 kg', 'a redraw keeps the chosen chart');
+  assert.equal(root.querySelector('.fq-chart__last').textContent, '114 kg', 'a redraw keeps the chosen chart');
   assert.match(root.textContent, /Rank-ups/);
   await byText(root, 'button', 'Back').click();
   assert.equal(s.ctx.wentBack, 'progress');
@@ -266,7 +266,7 @@ test('detail page in lb: typed weights come back unchanged; dumbbells are marked
   assert.match(listRow(root, 'Best est. 1RM per dumbbell'), /157\.5 lb/);
   assert.match(root.textContent, /Weight of one dumbbell/);
   await byText(root, 'button', 'Est. 1RM').click();
-  assert.equal(root.querySelector('.ranks-chart__last').textContent, '157.5 lb');
+  assert.equal(root.querySelector('.fq-chart__last').textContent, '157.5 lb');
   assert.doesNotMatch(root.textContent, /\bkg\b/);
   ranksModule.unmount();
 });
@@ -282,7 +282,7 @@ test('own exercise: only the 1RM chart, no rank-ups; its name is shown as text',
   assert.equal(root.querySelector('h1').textContent, '<img src=x> Gerät/2 %');
   assert.equal(root.querySelectorAll('img').length, 0);
   assert.equal(byText(root, 'button', 'Strength score'), undefined);
-  assert.equal(root.querySelector('.ranks-chart__last').textContent, '53.3 kg');
+  assert.equal(root.querySelector('.fq-chart__last').textContent, '53.3 kg');
   assert.doesNotMatch(root.textContent, /Rank-ups|undefined|null|NaN/);
   ranksModule.unmount();
 });
@@ -295,7 +295,7 @@ test('detail page without data: no chart but a hint; unknown exercise; no profil
   assert.match(open('ex-squat').textContent, /No sets with weight yet/);
   assert.match(open('ex-pull-up').textContent, /Add your bodyweight in the profile/);
   assert.match(open('ex-bench-press').textContent, /Add sex and bodyweight/);
-  assert.equal(open('ex-bench-press').querySelector('.ranks-chart__last').textContent, '70 kg');
+  assert.equal(open('ex-bench-press').querySelector('.fq-chart__last').textContent, '70 kg');
   const unknown = open('ex-nope');
   assert.match(unknown.textContent, /No sets logged/);
   assert.ok(byText(unknown, 'button', 'Back'));
@@ -313,7 +313,7 @@ test('an open detail page follows a deleted set and a corrected bodyweight at on
   const w = s.past('2026-11-01', { Squat: [[80, 1], [160, 1]] });
   s.training.reconcile();
   const root = pages(s)('ex-squat');
-  const last = () => root.querySelector('.ranks-chart__last').textContent;
+  const last = () => root.querySelector('.fq-chart__last').textContent;
   const before = last();
   s.profile.logBodyweight(100, { date: '2026-01-01' });
   assert.notEqual(last(), before);
@@ -364,14 +364,14 @@ test('the chart explains itself: value axis, dates, last value; one point works'
   installDom();
   const box = chart([{ date: '2026-01-05', value: 101 }, { date: '2026-06-01', value: 140 }, { date: '2026-12-20', value: 122 }]);
   assert.deepEqual(axisTexts(box), ['100', '120', '140', '5 Jan', '1 Jun', '20 Dec']);
-  assert.equal(box.querySelector('.ranks-chart__last').textContent, '122 kg');
-  assert.match(box.querySelector('.ranks-chart__readout').textContent, /Latest · 20 Dec 2026122 kg/);
-  assert.equal(box.querySelectorAll('.ranks-chart__dot').length, 3);
+  assert.equal(box.querySelector('.fq-chart__last').textContent, '122 kg');
+  assert.match(box.querySelector('.fq-chart__readout').textContent, /Latest · 20 Dec 2026122 kg/);
+  assert.equal(box.querySelectorAll('.fq-chart__dot').length, 3);
   assert.deepEqual(axisTexts(chart([{ date: '2025-12-31', value: 1 }, { date: '2026-12-20', value: 2 }])).slice(-2), ['31 Dec 25', '20 Dec 26']);
 
   const one = chart([{ date: '2026-12-20', value: 70 }]);
-  assert.equal(one.querySelectorAll('.ranks-chart__line').length, 0);
-  assert.equal(one.querySelector('.ranks-chart__last').textContent, '70 kg');
+  assert.equal(one.querySelectorAll('.fq-chart__line').length, 0);
+  assert.equal(one.querySelector('.fq-chart__last').textContent, '70 kg');
   assert.ok(axisTexts(one).includes('20 Dec'));
   assert.doesNotMatch(one.querySelectorAll('circle').map((c) => `${c.getAttribute('cx')} ${c.getAttribute('cy')}`).join(), /NaN|Infinity|undefined/);
 });
@@ -386,7 +386,7 @@ test('the chart is one Tab stop and the arrow keys reach every point', async () 
   assert.equal(await press('ArrowLeft'), '6 Jan 2026: 101 kg');
   assert.equal(await press('ArrowLeft'), '5 Jan 2026: 100 kg');
   assert.equal(await press('ArrowLeft'), '5 Jan 2026: 100 kg', 'stops at the first');
-  assert.match(box.querySelector('.ranks-chart__readout').textContent, /5 Jan 2026100 kg/);
+  assert.match(box.querySelector('.fq-chart__readout').textContent, /5 Jan 2026100 kg/);
   assert.equal(await press('End'), '7 Jan 2026: 102 kg');
   assert.equal(await press('Home'), '5 Jan 2026: 100 kg');
 });

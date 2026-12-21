@@ -1,7 +1,7 @@
 // Detail page of one exercise (#/progress/<exercise key>): chart, best sets, rank-ups, all logged sets. Owner: Rank Developer.
 // Everything comes from the entry of this exercise in the computeRanks() view, the same one the Ranks tab shows.
 import { DAY, exerciseHead, rankLine, rankUpList, setWeight, weightFormat } from './views.js';
-import { progressChart } from './chart.js';
+import { progressChart } from '../../core/chart.js';
 
 const E1RM_NOTE = { bodyweight: ' incl. bodyweight', dumbbell: ' per dumbbell' };
 

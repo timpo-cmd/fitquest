@@ -60,6 +60,7 @@ function contextFor(mod) {
       collection: (name, opts) => store.collection(mod.id, name, opts),
       doc: (name, opts) => store.doc(mod.id, name, opts),
       migrate: (migrations) => store.migrate(mod.id, migrations),
+      transaction: (fn) => store.transaction(fn),
     },
     ui,
     contract,
@@ -165,7 +166,7 @@ function importBackup() {
   const picker = ui.h('input', { type: 'file', accept: 'application/json,.json' });
   picker.addEventListener('change', async () => {
     const file = picker.files?.[0]; if (!file) return;
-    if (!await ui.confirmDialog({ title: 'Import backup?', text: 'Data on this device is overwritten by the backup file.', confirmLabel: 'Import', danger: true })) return;
+    if (!await ui.confirmDialog({ title: 'Import backup?', text: 'Your profile on this device is replaced by the one in the backup, including height, goal and goal weight. So are your bodyweight log, meals, plans and workouts. To keep the current data, export a backup first.', confirmLabel: 'Import', danger: true })) return;
     try {
       store.importAll(JSON.parse(await file.text()));
       ui.toast('Backup imported – reloading', { variant: 'success' });

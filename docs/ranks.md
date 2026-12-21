@@ -3,7 +3,7 @@
 Owner: Rank Developer. Code: `js/modules/ranks/` (`standards.js` thresholds, `logic.js` tiers + 1RM,
 `service.js` events → sets → ranks, `muscles.js` muscle map, `balance.js` muscle balance, `figure.js` loads the artwork
 (`muscle-art-male.js`, `muscle-art-female.js`), `views.js` screen + rank-up, `detail.js` page of one exercise,
-`chart.js` its chart, `ranks.js` module). Tests: `tests/ranks.test.mjs`, `tests/rank-history.test.mjs`, `tests/progression.test.mjs`,
+`js/core/chart.js` its chart (shared with the weight trend), `ranks.js` module). Tests: `tests/ranks.test.mjs`, `tests/rank-history.test.mjs`, `tests/progression.test.mjs`,
 `tests/muscles.test.mjs`.
 Replaces the old gamification (XP, levels, badges, streaks, HUD, confetti/rockets), which is deleted.
 

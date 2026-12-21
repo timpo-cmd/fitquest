@@ -1,7 +1,7 @@
 // Shared user profile + bodyweight log. Owner: Architect (data model); UI lives in js/modules/profile/.
 // Storage namespace "profile" (synced, sync-ready like every other record):
 //   doc        fq:d:profile:profile      { name?, sex, birthDate? | age? + ageAsOf?, heightCm, activity, goal,
-//                                          weeklyPaceKg, completedAt? }
+//                                          weeklyPaceKg, goalWeightKg?, completedAt? }
 //   collection fq:c:profile:bodyweight   { id: 'bw-<date>', date, weightKg, source? }  (one entry per local day)
 // Current bodyweight = latest log entry; it is NOT stored in the profile doc.
 // Writes: only the profile module (ctx.profile there). All other modules get readonlyProfile() and listen to
@@ -47,6 +47,7 @@ export function validateProfile(p, { requireAll = false, today = localDay() } = 
   if (has('activity') ? !ACTIVITY_LEVELS.includes(p.activity) : requireAll) errors.push(`activity: one of ${ACTIVITY_LEVELS.join(', ')}`);
   if (has('goal') ? !BODY_GOALS.includes(p.goal) : requireAll) errors.push(`goal: one of ${BODY_GOALS.join(', ')}`);
   if (has('weeklyPaceKg') ? !inRange(p.weeklyPaceKg, PROFILE_LIMITS.weeklyPaceKg) : requireAll) errors.push(`weekly pace: ${PROFILE_LIMITS.weeklyPaceKg.join('–')} kg per week`);
+  if (has('goalWeightKg') && !inRange(p.goalWeightKg, PROFILE_LIMITS.weightKg)) errors.push(`goal weight: ${PROFILE_LIMITS.weightKg.join('–')} kg`);
   if (has('birthDate')) {
     const a = DATE_RE.test(p.birthDate) && p.birthDate <= today ? ageOn({ birthDate: p.birthDate }, today) : null;
     if (a === null || a < PROFILE_LIMITS.age[0] || a > PROFILE_LIMITS.age[1]) errors.push(`birth date: a day that makes you ${PROFILE_LIMITS.age.join('–')} years old`);
@@ -131,11 +132,11 @@ export function createProfile({ store, bus, today = () => localDay() }) {
       emitUpdated();
       return next;
     },
-    /** One entry per day: logging again on the same day replaces it. */
+    /** One entry per day: logging again on the same day replaces it. Stored to 10 g, so a weight typed in lb comes back unchanged. */
     logBodyweight(weightKg, { date = today(), source = 'manual' } = {}) {
       if (!inRange(weightKg, PROFILE_LIMITS.weightKg)) throw new Error(`Bodyweight not saved – weight: ${PROFILE_LIMITS.weightKg.join('–')} kg`);
       if (!DATE_RE.test(date)) throw new Error('Bodyweight not saved – date: YYYY-MM-DD');
-      const entry = log.put({ id: `bw-${date}`, date, weightKg: Math.round(weightKg * 10) / 10, source });
+      const entry = log.put({ id: `bw-${date}`, date, weightKg: Math.round(weightKg * 100) / 100, source });
       bus.emit('profile.bodyweight.logged', { entryId: entry.id, date, weightKg: entry.weightKg, source }, { source: 'profile' });
       emitUpdated();
       return entry;

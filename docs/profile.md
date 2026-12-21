@@ -15,6 +15,29 @@ opens Nutrition. Nothing is written while a field is missing or out of range.
   used last, "Recalculate with new weight" is offered. The last remaining entry cannot be removed.
 - **Recalculate goals** (also "Recalculate" in Nutrition → Goals) replaces hand-made goals.
 
+- **Goal weight** (optional, kg or lb): only for the forecast. It never changes calories or macros. Empty = no forecast.
+
+## Weight trend (`js/modules/profile/trend.js`)
+- **Chart:** single weigh-ins as points, the trend as a line; 1 month, 3 months or all, counted back from the latest
+  weigh-in. Shared chart: `js/core/chart.js` (also the exercise detail page).
+- **Trend** = average of all weigh-ins of the last 7 **calendar** days up to that day. Days without one are not filled in.
+  Where more than 14 days lie between two weigh-ins, the line is dashed.
+- **Pace** = straight line of best fit through the weigh-ins of the last 4 weeks up to the latest one. It needs 5 weigh-ins
+  over at least 14 days, or 4 over at least 21 days (weekly weighing).
+- **Forecast** = trend + pace until the goal weight: early (1–10) / mid (11–20) / late month up to 3 months ahead, after that
+  only the month (with the year if it is another one).
+- **No date**, but a neutral sentence instead: latest weigh-in older than 14 days ("Log your weight to update the forecast",
+  the chart stays) · too few weigh-ins · goal reached (trend within 0.5 kg) or already passed (below it with "Cut", above it with
+  "Bulk") · less than 0.1 kg per week · trend away from the goal · more than 365 days away · goal weight with a BMI below 18.5 ·
+  under 18 years.
+- Neutral on purpose: no praise, no blame, no colours for good or bad.
+- **lb:** stored in kg to 0.01, so 171 lb are 171 lb again after reload, export and import. Entries from before 2026-12-21 were
+  rounded to 0.1 kg and are left as they are.
+
+## Backup
+Goal weight is part of the profile. Importing a backup replaces the whole profile (the dialog says so); a backup from before the
+goal weight existed therefore leaves it empty.
+
 ## Formulas (`js/modules/nutrition/logic.js`, `calcGoals`)
 - BMR (Mifflin-St Jeor) = 10·kg + 6.25·cm − 5·age + 5 (male) / −161 (female)
 - calories = BMR × activity (1.2 / 1.375 / 1.55 / 1.725 / 1.9) ∓ pace × 1100 kcal (cut / bulk), rounded to 10,

@@ -174,12 +174,20 @@ export function toast(message, { variant, duration = 2600 } = {}) {
   setTimeout(() => el.remove(), duration);
 }
 
+/** For screen readers only: for a change that is already visible on the screen. */
+export function announce(message) {
+  const root = $('#toasts'); if (!root) return;
+  const el = h('div', { class: 'visually-hidden' }, message);
+  root.append(el);
+  setTimeout(() => el.remove(), 5000);
+}
+
 /** Bottom sheet modal. content: Node or (close) => Node. Returns { close }. Esc/backdrop close it. */
 export function sheet({ title, content, onClose }) {
   const root = $('#sheets');
   const prevFocus = document.activeElement;
   const close = () => { wrap.remove(); document.removeEventListener('keydown', onKey); onClose?.(); prevFocus?.focus?.(); };
-  const onKey = (e) => { if (e.key === 'Escape') close(); };
+  const onKey = (e) => { if (e.key === 'Escape' && root.lastElementChild === wrap) close(); }; // only the topmost sheet
   const body = typeof content === 'function' ? content(close) : content;
   const panel = h('div', { class: 'fq-sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
     h('div', { class: 'fq-sheet__head' }, h('h2', {}, title),

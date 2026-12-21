@@ -20,7 +20,7 @@ const tick = () => new Promise((r) => setImmediate(r));
 function env({ weightKg = 64.5 } = {}) {
   const store = createStore({ backend: memoryBackend() });
   const bus = createBus({ store });
-  const dbFor = (m) => ({ doc: (n, o) => store.doc(m, n, o), collection: (n, o) => store.collection(m, n, o) });
+  const dbFor = (m) => ({ transaction: (fn) => store.transaction(fn), doc: (n, o) => store.doc(m, n, o), collection: (n, o) => store.collection(m, n, o) });
   const profile = createProfile({ store, bus });
   profile.logBodyweight(weightKg);
   profile.save({ sex: 'female', age: 29, heightCm: 168, activity: 'moderate', goal: 'cut', weeklyPaceKg: 0.5, completedAt: 1 });

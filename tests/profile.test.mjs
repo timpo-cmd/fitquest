@@ -19,7 +19,8 @@ test('parseForm: birth date wins over age, maintain has no pace, lb is converted
   assert.equal(r.patch.birthDate, '1997-03-01');
   assert.ok(!('age' in r.patch));
   assert.equal(r.patch.weeklyPaceKg, 0);
-  assert.equal(r.weightKg, 80);
+  assert.equal(r.weightKg, 80.01, 'lb are kept to 0.01 kg');
+  assert.equal(toDisplayWeight(r.weightKg, 'lb'), 176.4);
   assert.equal(toDisplayWeight(80, 'lb'), 176.4);
 });
 

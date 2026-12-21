@@ -32,7 +32,7 @@ export function localStorageBackend(ls = globalThis.localStorage) {
     get: (k) => ls.getItem(k),
     set: (k, v) => {
       try { ls.setItem(k, v); }
-      catch (e) { throw new Error(`FitQuest storage full or blocked while writing "${k}": ${e.message}`); }
+      catch (e) { throw new Error('Not saved: the storage of this device is full or blocked.', { cause: `${k}: ${e.message}` }); }
     },
     remove: (k) => ls.removeItem(k),
     keys: () => Array.from({ length: ls.length }, (_, i) => ls.key(i)),
@@ -95,7 +95,11 @@ export function createStore({ backend = localStorageBackend(), now = () => Date.
     if (raw == null) return fallback;
     try { return JSON.parse(raw); } catch { return fallback; }
   };
-  const write = (k, v) => backend.set(k, JSON.stringify(v));
+  let undo = null; // while a transaction runs: key → stored text before it
+  const write = (k, v) => {
+    if (undo && !undo.has(k)) undo.set(k, backend.get(k));
+    backend.set(k, JSON.stringify(v));
+  };
 
   // meta (missing or damaged fields are filled in, so bad data cannot stop the app from starting)
   let meta = read(META_KEY, null);
@@ -112,7 +116,9 @@ export function createStore({ backend = localStorageBackend(), now = () => Date.
   const saveMeta = () => write(META_KEY, meta);
   const reloadMeta = () => { meta = read(META_KEY, meta); return meta; };
 
+  let held = null; // changes of a running transaction: listeners hear of them once everything is stored
   function notify(change) {
+    if (held) { held.push(change); return; }
     for (const fn of listeners) { try { fn(change); } catch (e) { console.error('[store] listener failed', e); } }
   }
 
@@ -189,7 +195,7 @@ export function createStore({ backend = localStorageBackend(), now = () => Date.
           .sort((a, b) => a.createdAt - b.createdAt || String(a.id).localeCompare(String(b.id)));
       },
       where(pred) { return this.all().filter(pred); },
-      put(record) {
+      put(record) { return transaction(() => {
         const map = load();
         const t = now();
         const id = record.id ?? newId();
@@ -206,8 +212,8 @@ export function createStore({ backend = localStorageBackend(), now = () => Date.
         write(key, map);
         recordChange({ kind: 'collection', module, name, id, op: 'put' }, local);
         return rec;
-      },
-      remove(id) {
+      }); },
+      remove(id) { return transaction(() => {
         const map = load();
         if (!map[id] || map[id].deletedAt) return false;
         const t = now();
@@ -215,7 +221,7 @@ export function createStore({ backend = localStorageBackend(), now = () => Date.
         write(key, map);
         recordChange({ kind: 'collection', module, name, id, op: 'delete' }, local);
         return true;
-      },
+      }); },
       /** Physically drop tombstones older than `olderThanMs` (only after sync acked them). */
       purge(olderThanMs = 0) {
         const map = load(); const limit = now() - olderThanMs;
@@ -233,14 +239,40 @@ export function createStore({ backend = localStorageBackend(), now = () => Date.
       meta() { return read(key, null); },
       /** The stored text: cheap to compare, so a cache can tell whether anyone (import, another tab) changed the doc. */
       raw() { return backend.get(key); },
-      set(value) {
+      set(value) { return transaction(() => {
         const prev = read(key, null);
         write(key, { value, updatedAt: now(), rev: (prev?.rev ?? 0) + 1 });
         recordChange({ kind: 'doc', module, name, op: 'put' }, local);
         return value;
-      },
+      }); },
       update(fn, fallback = null) { return this.set(fn(this.get(fallback))); },
     };
+  }
+
+  /**
+   * put, remove and set are transactions of their own; this one is for several of them together.
+   * Runs fn(); every write in it counts or none: if one fails (storage full), all touched keys get back exactly what they
+   * held before and the error is thrown on. fn must be synchronous and must not send events (send them afterwards).
+   */
+  function transaction(fn) {
+    if (undo) return fn(); // part of the transaction that is already running
+    undo = new Map();
+    held = [];
+    let changes = [];
+    try {
+      const result = fn();
+      changes = held;
+      return result;
+    } catch (e) {
+      for (const k of undo.keys()) backend.remove(k); // first: frees the space the old values need
+      for (const [k, raw] of undo) if (raw != null) backend.set(k, raw);
+      reloadMeta();
+      throw e;
+    } finally {
+      undo = null;
+      held = null;
+      changes.forEach(notify);
+    }
   }
 
   /** migrations: { [toVersion]: (store) => void }. Runs pending ones in ascending order, once. */
@@ -265,6 +297,7 @@ export function createStore({ backend = localStorageBackend(), now = () => Date.
     collection,
     doc,
     migrate,
+    transaction,
     outbox: () => read(OUTBOX_KEY, []),
     ackOutbox(uptoSeq) { write(OUTBOX_KEY, read(OUTBOX_KEY, []).filter((c) => c.seq > uptoSeq)); },
     subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },

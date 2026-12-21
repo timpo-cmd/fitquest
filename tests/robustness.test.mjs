@@ -110,7 +110,7 @@ test('a product without energy data has unknown calories, not 0', () => {
 test('logFood refuses unknown calories until a value is given', () => {
   const store = createStore({ backend: memoryBackend() });
   const tracker = createTracker({
-    db: { collection: (n) => store.collection('nutrition', n), doc: (n) => store.doc('nutrition', n) },
+    db: { transaction: (fn) => store.transaction(fn), collection: (n) => store.collection('nutrition', n), doc: (n) => store.doc('nutrition', n) },
     bus: createBus({ store }),
   });
   const food = noKcal();
