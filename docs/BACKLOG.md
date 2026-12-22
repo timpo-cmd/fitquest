@@ -3,10 +3,19 @@
 Decided with the owner on 2026-12-20/21. Build these in their own sessions (mode "Planung", then "Feature bauen").
 
 ## Wanted (functional, not design)
-14. Sync phone <-> PC (js/core/sync.js is prepared), free of charge only.
 17. Photo analysis online (needs a backend): clarify costs first.
 
+## Netlify credits (Free plan: 300 per month, hard limit, never charged; when used up all sites pause until the next month)
+- **Every production deploy costs 15 credits** (= 20 deploys a month). Collect changes, deploy rarely. Deploy previews cost 0.
+- **Setting up sync costs one deploy (15)**: set SYNC_ACCESS_HASH before the deploy, a change of it counts only after a deploy.
+  Changing the sync code later in the app costs nothing (no deploy).
+- Sync (measured 2026-12-22 with the probe, 3 devices): a training day ≈ 13 requests ≈ 0.02 credits, a month ≈ 390 requests
+  ≈ 0.5 credits (mostly function time). Rejected requests are assumed to cost too: the app never retries after 401 or 413.
+- Production must be public: Project configuration → General → Visitor access → Project visibility → Public.
+
 ## Done
+14. Sync between own devices (2026-12-22): optional, end-to-end encrypted, own Netlify site (Function + Blobs in Frankfurt).
+    Set-up and code change: README "Sync"; rules: docs/CONTRACT.md §4. Not live yet: deploy together with the owner.
 16. Backup reminder (2026-12-21): quiet card on the start pages, "Last backup" in Settings; rules in docs/CONTRACT.md 3.1. An export
     counts only after "Yes, saved", because no browser tells whether the file was really stored. Chrome refuses to share `.json`
     files (its `canShare` still says yes), so Android normally gets a download; iPhones use the share menu.

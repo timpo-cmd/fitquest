@@ -21,9 +21,10 @@ component, a new `<link>` in `index.html`)? Write it on BRETT.md; the owner make
 | `tests/profile.test.mjs` (new), `tests/weight-trend.test.mjs`, `tests/nutrition.test.mjs`, `tests/meals.test.mjs`, `tests/app.test.mjs`, `tests/ui.test.mjs`, `tests/robustness.test.mjs`, `tests/analyze.test.mjs`, `tests/fixtures/**` | Onboarding Developer | `app.test.mjs` boots the app: adapt it when the first-start redirect lands |
 | `docs/profile.md` (new) | Onboarding Developer | onboarding flow + formulas |
 | `index.html`, `manifest.webmanifest`, `icons/*`, `serve.js`, `start.cmd`, `package.json`, `.gitignore` | Architect – frozen | changes via BRETT.md (later: Fix Developer) |
-| `js/app.js`, `js/core/contract.js`, `js/core/events.js`, `js/core/router.js`, `js/core/ui.js`, `js/core/sync.js`, `js/core/profile.js`, `js/core/exercises.js`, `js/core/chart.js`, `js/core/update.js`, `js/core/files.js`, `js/core/backup.js`, `js/core/backup-view.js` | Architect – frozen | contract changes by agreement on BRETT.md, `contract.js` + `docs/CONTRACT.md` together |
+| `js/app.js`, `js/core/contract.js`, `js/core/events.js`, `js/core/router.js`, `js/core/ui.js`, `js/core/sync.js`, `js/core/profile.js`, `js/core/exercises.js`, `js/core/chart.js`, `js/core/update.js`, `js/core/files.js`, `js/core/backup.js`, `js/core/backup-view.js`, `js/core/crypt.js`, `js/core/words.js`, `js/core/safety.js`, `js/core/sync-view.js`, `scripts/*` | Architect – frozen | contract changes by agreement on BRETT.md, `contract.js` + `docs/CONTRACT.md` together |
 | `css/base.css`, `docs/CONTRACT.md`, `docs/OWNERSHIP.md` | Architect – frozen | |
-| `tests/core.test.mjs`, `tests/profile-core.test.mjs`, `tests/shell-hooks.test.mjs`, `tests/backup-reminder.test.mjs`, `tests/integration.test.mjs`, `tests/fake-dom.mjs` | Architect – frozen | |
+| `tests/core.test.mjs`, `tests/profile-core.test.mjs`, `tests/shell-hooks.test.mjs`, `tests/backup-reminder.test.mjs`, `tests/integration.test.mjs`, `tests/fake-dom.mjs`, `tests/sync-*.test.mjs` | Architect – frozen | |
+| `netlify/sync-core.mjs`, `netlify/functions/sync.mjs`, `netlify.toml`, `serve.js` (`/api/sync`) | Backend Developer | sync server; same limits and order of checks as docs/CONTRACT.md §4 |
 
 After this phase the Fix Developer may edit any file to close integration gaps (coordinate on BRETT.md).
 

@@ -26,6 +26,7 @@ export default {
     svc.onStronger((gain) => showStronger(ctx, gain));
     // after training's boot catch-up (also on app.ready, registered earlier): announce what changed silently
     ctx.bus.on('app.ready', () => svc.refresh());
+    ctx.bus.on('app.data.changed', () => svc.refresh()); // after training's catch-up of synced workouts
   },
 
   /** Shell hook: the "Stronger" card in the summary of a finished workout. */

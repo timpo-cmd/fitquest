@@ -88,5 +88,10 @@ export function createRouter({ routes, defaultRoute, onChange, redirect = null }
       history.back();
     },
     current: () => parseHash(location.hash, defaultRoute),
+    /** Draws the current screen again where it is (new data from another device). */
+    refresh() {
+      const { route, params } = followRedirects(parseHash(location.hash, defaultRoute), redirect, routes, defaultRoute);
+      onChange({ route, params, scrollY: window.scrollY });
+    },
   };
 }

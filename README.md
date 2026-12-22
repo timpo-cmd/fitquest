@@ -1,7 +1,8 @@
 # FitQuest
 
 Local-first, installable fitness PWA: profile-based nutrition goals, training log and strength ranks per lift.
-Vanilla JS (ES modules), **no build step, no dependencies**. All data stays on the device (localStorage).
+Vanilla JS (ES modules), **no build step; the app has no dependencies**. All data stays on the device (localStorage);
+optionally it syncs, end-to-end encrypted, between your own devices through your own Netlify site (see **Sync**).
 
 ## Start
 
@@ -41,7 +42,8 @@ Install: Chrome/Edge → install icon in the address bar (or menu → "Install F
 The server is not reachable from the network. With an Android phone: enable USB debugging, connect it, open
 `chrome://inspect/#devices` on the computer → *Port forwarding* → `8080` → `localhost:8080`, then open
 <http://localhost:8080> in Chrome on the phone and choose menu → "Install app". Other devices (including iOS)
-need the folder hosted on an HTTPS address, which is not part of this project. Phone and computer keep separate data.
+need the folder hosted on an HTTPS address (see **Sync**: your own Netlify site). Phone and computer keep separate data
+unless sync is on.
 On a computer, DevTools → device toolbar shows the phone layout.
 
 ### Tests
@@ -55,13 +57,16 @@ On a computer, DevTools → device toolbar shows the phone layout.
 index.html              shell (header, screen, tab bar, overlay layers), CSP
 manifest.webmanifest    PWA manifest  ·  icons/   app icons
 sw.js                   service worker (one complete version from the cache; raise CACHE_VERSION with every change)
-serve.js / start.cmd    local static server
+serve.js / start.cmd    local static server (+ /api/analyze, + /api/sync in memory)
 css/tokens.css          dark-neon design tokens  ·  base.css layout  ·  components.css shared .fq-* components
 js/app.js               bootstrap, module registry, router wiring, settings (motion, units, backup, reset)
 js/core/contract.js     event contract (validated on every emit)
 js/core/events.js       event bus
 js/core/storage.js      versioned local storage + sync outbox
-js/core/sync.js         seam for a future server sync (inactive)
+js/core/sync.js         sync engine + auto timing  ·  sync-view.js Settings card  ·  crypt.js / words.js code + encryption
+js/core/safety.js       safety copy (IndexedDB) before a device joins the sync
+netlify/                sync server: sync-core.mjs (logic), functions/sync.mjs (Netlify Function)  ·  netlify.toml
+scripts/                sync-setup.mjs (first code), deploy.mjs (npm run deploy)
 js/core/router.js       hash router  #/<module>/<params>
 js/core/ui.js           shared UI components
 js/core/exercises.js    exercise library: names, muscles, rank standard, search
@@ -85,14 +90,57 @@ photo logging: the picture is resized on the device and sent through the local s
 It asks before the first use, the app never stores the photo, and nothing is logged until you confirm the result.
 Clearing the browser's site data deletes everything, so export a backup now and then (⚙ → Export backup; the app
 reminds you after 14 days). The file holds personal data (weight, meals, workouts): keep it in a safe place of your own.
-Importing a backup overwrites the data on the device (it asks first). A later server sync can plug into
-`js/core/sync.js` without module changes (see `docs/CONTRACT.md` §4).
+Importing a backup overwrites the data on the device (it asks first). Sync (optional, off by default) sends only data that
+is encrypted on the device; your Netlify site stores it in Frankfurt and cannot read it (`docs/CONTRACT.md` §4).
 
 Debugging: `window.__fitquest` (`store`, `bus`, `sync`) in DevTools, e.g. `__fitquest.bus.history()`.
 
 ## Known limits
 
 - **Storage grows without bound.** Nothing is archived or purged: records, deletion markers and the sync
-  outbox (never emptied without a sync server) stay in localStorage, which holds about 5 MB per site. One logged meal
+  outbox (emptied only by sync) stay in localStorage, which holds about 5 MB per site. One logged meal
   takes about 1.4 KB, so 10 meals a day fill that in about a year. Writes then fail; export a backup before that.
 - **Deleting a meal cannot be undone.** ✕ removes it at once, without a confirmation or undo; log it again.
+
+## Sync (optional)
+
+Your devices share their data through **your own Netlify site** (free plan, no credit card). Everything is encrypted on the
+device with a key from your **sync code** (6 words); Netlify stores only packages it cannot read, in Frankfurt (eu-central-1).
+Without a code nothing changes: the app works offline and without any account, as before.
+
+### First set-up (once, about 15 minutes)
+
+1. `npm install` (once: the sync function needs `@netlify/blobs`; the app itself needs nothing).
+2. Create the site and link this folder: `npx netlify-cli@27.33.0 login`, then `npx netlify-cli@27.33.0 sites:create --name <a name>`.
+3. At app.netlify.com → your site → **Project configuration → General → Visitor access → Project visibility → Public**
+   (new sites of newer teams start as private: then your phone could not reach it).
+4. `npm run sync-setup`: shows your new 6 words. Write them down, type two of them back. It shows the **start key**
+   (`SYNC_ACCESS_HASH`, a fingerprint, no secret) and can set it at Netlify for you; otherwise enter it under
+   Project configuration → Environment variables → Add a variable.
+5. `npm run deploy`: asks first, because a live deploy costs **15 of your 300 monthly credits**. The start key only counts
+   after a deploy, so do step 4 first.
+6. On every device open `https://<a name>.netlify.app`, install it, then ⚙ → **Sync → enter the 6 words → Turn on**. The first
+   device uploads its data, the next ones merge with it; each makes a safety copy of itself first (⚙ → Sync → Restore).
+   Your data from `localhost:8080` lives in another address: move it once with Export backup → Import backup.
+
+### Every day
+
+Nothing to do. It syncs when the app opens or goes to the background, when you are back online and 20 s after a change,
+never during a workout. A month costs about 0.5 credits (`docs/BACKLOG.md`).
+
+### If the code is in the wrong hands
+
+⚙ → Sync → **Change sync code** (on a device where sync works): write down the new words, type two of them back. The old
+code stops at once, the cloud copy is replaced by one under the new code. No deploy, no Netlify login, no cost. Then enter the
+new words on your other devices; what they changed meanwhile is kept and synced after that.
+**Emergency** – someone else changed it first (you get "Sync code not accepted" everywhere): `npm run sync-setup` for a new code,
+enter its start key at Netlify, `npm run deploy` (15 credits). That resets the cloud to your new code.
+
+### Turn off and delete
+
+- **Turn off**: this device stops syncing and forgets the code; its data stays.
+- **Delete cloud data** (asks first): deletes all packages on Netlify; the other devices stop by themselves; all data on the
+  devices stays. To leave Netlify entirely, delete the site at app.netlify.com afterwards.
+- **Reset all data** while sync is on also deletes on the other devices (it says so); turn sync off first to clear one device only.
+
+Local test: `SYNC_ACCESS_HASH=<start key> node serve.js` serves `/api/sync` from memory (gone when the server stops).

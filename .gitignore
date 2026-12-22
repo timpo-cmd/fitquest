@@ -2,6 +2,9 @@
 .env
 .env.*
 node_modules/
+# Netlify: link of this folder to the site, and the files "npm run deploy" uploads
+.netlify/
+.deploy/
 
 # old browser test profiles, logs, OS files
 _verify_tmp/

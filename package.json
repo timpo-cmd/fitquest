@@ -3,9 +3,14 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Local-first fitness PWA (no build step, no dependencies)",
+  "description": "Local-first fitness PWA (no build step; the app has no dependencies, only the optional sync function on Netlify uses @netlify/blobs)",
   "scripts": {
     "start": "node serve.js 8080",
-    "test": "node --test tests/"
+    "test": "node --test tests/",
+    "sync-setup": "node scripts/sync-setup.mjs",
+    "deploy": "node scripts/deploy.mjs"
+  },
+  "dependencies": {
+    "@netlify/blobs": "11.1.15"
   }
 }

@@ -28,6 +28,10 @@ export default {
     ctx.bus.on('app.ready', () => {
       try { svc.reconcile(); } catch (err) { console.error('[training] history catch-up failed', err); }
     });
+    // workouts that came from another device: announce them like history (ranks count their sets)
+    ctx.bus.on('app.data.changed', () => {
+      try { svc.reconcile(); } catch (err) { console.error('[training] catch-up after sync failed', err); }
+    });
   },
 
   /** Old browser entries can point to a workout that is finished or deleted by now: replace them, so "back" never ends there. */

@@ -14,9 +14,22 @@ const OUTBOX_KEY = PREFIX + 'outbox';
 export const LOCAL_KEYS = [
   'fq:d:core:eventLog', 'fq:d:training:activeWorkout', 'fq:d:training:planDraft', 'fq:d:training:announced',
   'fq:d:nutrition:profile', 'fq:d:nutrition:photoConsent', 'fq:d:ranks:ledger', 'fq:d:ranks:tiers', 'fq:d:core:backup',
+  'fq:d:core:sync',
 ];
 /** Belongs to this device only: never written into a backup and ignored in one. The other local docs are part of it. */
-const NOT_IN_BACKUP = ['fq:d:core:backup'];
+const NOT_IN_BACKUP = ['fq:d:core:backup', 'fq:d:core:sync'];
+const synced = (k) => /^fq:[cd]:/.test(k) && !LOCAL_KEYS.includes(k) && !NOT_IN_BACKUP.includes(k);
+
+/** Which of two versions of one record (or doc) every device keeps: the later change; same time: the higher rev, then the
+ *  tombstone, then the larger text. Deterministic, so all devices end up with the same one. */
+export function wins(a, b) {
+  const t = (r) => (Number.isFinite(r?.updatedAt) ? r.updatedAt : -Infinity);
+  if (t(a) !== t(b)) return t(a) > t(b);
+  const rev = (r) => (Number.isInteger(r?.rev) ? r.rev : 0);
+  if (rev(a) !== rev(b)) return rev(a) > rev(b);
+  if (!!a?.deletedAt !== !!b?.deletedAt) return !!a?.deletedAt;
+  return JSON.stringify(a) > JSON.stringify(b);
+}
 
 // ---------- backends (same tiny interface: get/set/remove/keys) ----------
 export function memoryBackend() {
@@ -319,6 +332,62 @@ export function createStore({ backend = localStorageBackend(), now = () => Date.
       }
       return { first, last };
     },
+    /** Every synced record and doc as it is stored, tombstones included: what a device sends when it joins the sync. */
+    syncState() {
+      const out = [];
+      for (const k of backend.keys()) {
+        if (!synced(k)) continue;
+        const [, kind, module, name] = k.split(':');
+        const stored = read(k, null);
+        if (!isObject(stored) || !MODULES.includes(module)) continue;
+        if (kind === 'd') { if ('value' in stored) out.push({ kind: 'doc', module, name, rec: stored }); continue; }
+        for (const [id, rec] of Object.entries(stored)) if (isObject(rec) && rec.id === id) out.push({ kind: 'collection', module, name, id, rec });
+      }
+      return out;
+    },
+    /**
+     * Merges changes of other devices ({ kind, module, name, id?, rec }): the version that wins() is kept. Nothing goes to the
+     * outbox (no echo); a pending change of this device that lost is dropped from it. Malformed or device-only entries are
+     * skipped. All or nothing. Returns { applied, modules }.
+     */
+    applyRemote(changes) {
+      const touched = new Set();
+      let applied = 0;
+      transaction(() => {
+        const lost = new Set();
+        const maps = new Map();
+        const load = (k) => { if (!maps.has(k)) { const v = read(k, {}); maps.set(k, isObject(v) ? v : {}); } return maps.get(k); };
+        for (const c of Array.isArray(changes) ? changes : []) {
+          if (!isObject(c) || !MODULES.includes(c.module) || !/^[a-zA-Z][a-zA-Z0-9_-]*$/.test(c.name ?? '') || !isObject(c.rec)) continue;
+          const rec = c.rec;
+          if (!Number.isFinite(rec.updatedAt) || (rec.deletedAt != null && !Number.isFinite(rec.deletedAt))) continue;
+          if (c.kind === 'collection') {
+            const k = `${PREFIX}c:${c.module}:${c.name}`;
+            if (!synced(k) || typeof c.id !== 'string' || !c.id || rec.id !== c.id) continue;
+            const map = load(k);
+            if (map[c.id] && !wins(rec, map[c.id])) continue;
+            map[c.id] = rec;
+            lost.add(`collection:${c.module}:${c.name}:${c.id}`);
+          } else if (c.kind === 'doc') {
+            const k = `${PREFIX}d:${c.module}:${c.name}`;
+            if (!synced(k) || !('value' in rec) || !isValidEntry(k, rec)) continue;
+            const old = read(k, null);
+            if (isObject(old) && !wins(rec, old)) continue;
+            write(k, rec);
+            lost.add(`doc:${c.module}:${c.name}:`);
+          } else continue;
+          touched.add(c.module);
+          applied += 1;
+        }
+        for (const [k, map] of maps) write(k, map);
+        if (lost.size) {
+          const box = read(OUTBOX_KEY, []);
+          if (Array.isArray(box) && box.some((e) => lost.has(e.key))) write(OUTBOX_KEY, box.filter((e) => !lost.has(e.key)));
+        }
+        if (applied) notify({ kind: 'sync', module: 'core', name: '*', op: 'put', modules: [...touched] });
+      });
+      return { applied, modules: [...touched] };
+    },
     exportAll() {
       const data = {};
       for (const k of backend.keys()) if (k.startsWith(PREFIX) && !NOT_IN_BACKUP.includes(k)) data[k] = read(k, null);
@@ -353,9 +422,16 @@ export function createStore({ backend = localStorageBackend(), now = () => Date.
     /**
      * Wipes all FitQuest data (settings -> "reset app"). Synced records stay as empty tombstones with a
      * 'delete' in the outbox, so a later sync does not bring them back; device-only data is removed.
+     * forget: true removes everything without tombstones and empties the outbox (used while sync is off).
+     * keep: device-only keys that stay (the sync settings, so the deletion reaches the other devices).
      */
-    clearAll() {
-      const keys = backend.keys().filter((k) => k.startsWith(PREFIX) && k !== META_KEY && k !== OUTBOX_KEY);
+    clearAll({ forget = false, keep = [] } = {}) {
+      const keys = backend.keys().filter((k) => k.startsWith(PREFIX) && k !== META_KEY && k !== OUTBOX_KEY && !keep.includes(k));
+      if (forget) { // like a new device: no tombstones, nothing pending (sync is off, so nobody needs to hear of it)
+        for (const k of keys) backend.remove(k);
+        backend.remove(OUTBOX_KEY);
+        return;
+      }
       const synced = keys.filter((k) => /^fq:[cd]:/.test(k) && !LOCAL_KEYS.includes(k));
       for (const k of keys) if (!synced.includes(k)) backend.remove(k); // first: frees space if storage is full
       const changes = [];

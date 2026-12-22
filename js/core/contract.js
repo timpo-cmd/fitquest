@@ -21,6 +21,7 @@ export const EVENTS = {
   'app.ready':            { owner: 'app', fields: { version: 'string' } },
   'app.route.changed':    { owner: 'app', fields: { route: 'string', params: 'array?' } },
   'app.settings.changed': { owner: 'app', fields: { reducedMotion: 'bool', units: 'enum:kg|lb' } },
+  'app.data.changed':     { owner: 'app', fields: { source: 'enum:sync', modules: 'array' } }, // data of another device was merged
 
   // ---- nutrition ----
   'nutrition.goals.updated': { owner: 'nutrition', fields: {

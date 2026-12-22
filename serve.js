@@ -3,12 +3,15 @@
 // Binds to 127.0.0.1 only (not reachable from the network). Serves this folder read-only.
 // POST /api/analyze: meal photo -> nutrition estimate via headless `claude -p` (Read tool only),
 // falling back to the Claude API with ANTHROPIC_API_KEY from ./.env (never served, git-ignored).
+// POST /api/sync: the same sync server as on Netlify (netlify/sync-core.mjs), but kept in memory: gone when the server stops.
+// Start key: SYNC_ACCESS_HASH from the environment or ./.env; without it /api/sync answers 503 (not set up).
 import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { createSyncHandler, memoryBlobs, LIMITS as SYNC_LIMITS } from './netlify/sync-core.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const HOST = '127.0.0.1';
@@ -222,6 +225,21 @@ async function handleAnalyze(req, res, opts) {
   }
 }
 
+/** Node request → the Request the sync core expects, and its Response back. */
+async function handleSync(req, res, sync) {
+  try { checkLocal(req); } catch (e) { return sendError(res, e); }
+  const chunks = [];
+  let size = 0;
+  for await (const c of req) { size += c.length; if (size > SYNC_LIMITS.maxBody + 1) break; chunks.push(c); }
+  const headers = new Headers();
+  for (const name of ['authorization', 'content-type', 'content-length']) if (req.headers[name]) headers.set(name, req.headers[name]);
+  if (size > SYNC_LIMITS.maxBody) return sendJson(res, 413, { error: 'too_big' }, { Connection: 'close' });
+  const answer = await sync(new Request('http://localhost/api/sync', { method: 'POST', headers, body: Buffer.concat(chunks) }), { ip: req.socket.remoteAddress });
+  const body = Buffer.from(await answer.arrayBuffer());
+  res.writeHead(answer.status, { ...Object.fromEntries(answer.headers), 'content-length': body.length });
+  res.end(body);
+}
+
 function serveStatic(req, res, root) {
   if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405); return res.end(); }
   let rel;
@@ -257,14 +275,21 @@ export function createServer(options = {}) {
     tmpDir: os.tmpdir(),
     envFile: path.join(ROOT, '.env'),
     fetch: globalThis.fetch,
+    syncBlobs: memoryBlobs(),
+    syncHash: null, // () => start key; default: environment, then ./.env
     ...options,
   };
+  const sync = createSyncHandler({ blobs: opts.syncBlobs, accessHash: opts.syncHash ?? (() => process.env.SYNC_ACCESS_HASH || readEnvFile(opts.envFile).SYNC_ACCESS_HASH) });
   return http.createServer((req, res) => {
     let pathname = '';
     try { pathname = new URL(req.url, 'http://x').pathname; } catch {}
     if (pathname === '/api/analyze') {
       if (req.method !== 'POST') { res.writeHead(405, { Allow: 'POST' }); return res.end(); }
       return handleAnalyze(req, res, opts);
+    }
+    if (pathname === '/api/sync') {
+      if (req.method !== 'POST') { res.writeHead(405, { Allow: 'POST' }); return res.end(); }
+      return handleSync(req, res, sync).catch(() => { if (!res.headersSent) sendJson(res, 500, { error: 'server' }); });
     }
     serveStatic(req, res, opts.root);
   });

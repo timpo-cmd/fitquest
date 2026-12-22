@@ -60,14 +60,27 @@ test('import asks first: cancel keeps the data, Import overwrites it', async () 
   assert.equal(goals.get().calories, 1111);
 });
 
-test('"Delete everything" leaves tombstones for sync', async () => {
-  sheets().replaceChildren();
+test('"Delete everything": sync off leaves nothing a later sync could send; sync on sends the deletion', async () => {
   const goals = store.doc('nutrition', 'goals');
+  const reset = async () => {
+    sheets().replaceChildren();
+    await document.getElementById('settings-btn').click();
+    byText(sheets(), 'button', 'Reset all data').click();
+    await byText(sheets(), 'button', 'Delete everything').click();
+    await tick();
+  };
   goals.set({ calories: 1111 });
-  await document.getElementById('settings-btn').click();
-  byText(sheets(), 'button', 'Reset all data').click();
-  await byText(sheets(), 'button', 'Delete everything').click();
-  await tick();
+  await reset();
+  assert.equal(goals.get(null), null);
+  assert.deepEqual(store.outbox(), []);
+  assert.equal(store.doc('nutrition', 'goals').meta(), null, 'no tombstone');
+
+  const syncDoc = store.doc('core', 'sync', { local: true });
+  syncDoc.set({ on: true, keyRaw: 'k', token: 't', hash: 'h', status: 'locked' }); // on, but refused: nothing is sent here
+  goals.set({ calories: 2222 });
+  await reset();
   assert.equal(goals.get(null), null);
   assert.ok(store.outbox().some((c) => c.name === 'goals' && c.op === 'delete'));
+  assert.equal(syncDoc.get().on, true, 'sync stays on, so the deletion reaches the other devices');
+  syncDoc.set({ on: false });
 });

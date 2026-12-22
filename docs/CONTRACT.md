@@ -26,7 +26,7 @@ export default {
                            //   (e.g. onboarding 'profile/setup'), null to let it through; max 3 hops
   workoutSummary(ctx, { workoutId, earlier }) {}, // Node | null: a card in the summary of a finished workout; earlier = Set of the ids of the workouts before it
   settings(ctx, { close }) {}, // Node | null shown at the top of the Settings sheet (module order); close() closes it
-  busy() {},               // true while the shell must not show reminders (training: a workout is running)
+  busy() {},               // true while the shell must not show reminders or sync (training: a workout is running)
 };
 ```
 
@@ -78,6 +78,7 @@ Types: `string`, `number` (finite), `int` (integer ≥ 0), `date` (YYYY-MM-DD), 
 | `app.ready` | `version: string` | once after all modules' `init` |
 | `app.route.changed` | `route: string`, `params?: array` | after each screen mount |
 | `app.settings.changed` | `reducedMotion: bool` (effective value), `units: enum:kg\|lb` | user changed settings |
+| `app.data.changed` | `source: enum:sync`, `modules: array` (namespaces that got data) | data of another device was merged (§4); training then announces new workouts like history (`backfill`), ranks recounts. The shell draws the screen again unless a field has focus, a sheet is open or a module is `busy()` |
 
 ### nutrition (emitted by Nutrition)
 | Event | Payload | When |
@@ -133,6 +134,8 @@ Types: `string`, `number` (finite), `int` (integer ≥ 0), `date` (YYYY-MM-DD), 
   imported collection become tombstones; a collection or doc that is not in the backup at all stays) and keeps this device's `deviceId` and pending changes. Reset turns every
   synced record into an empty tombstone and every synced doc into `{ value: null, deletedAt }` (`get` then returns its
   default). Device-only names are listed in `LOCAL_KEYS`; add new `{ local: true }` names there (a test checks).
+- Sync only (§4): `syncState()` = every synced record/doc with tombstones; `applyRemote(changes)` merges another device's
+  changes; `clearAll({ forget: true })` leaves no tombstones and an empty outbox, `clearAll({ keep: [key] })` spares device-only keys.
 - **3.1 Backup reminder** (`js/core/backup.js` rules, `backup-view.js` card + "Your data" in Settings, `files.js` share/download).
   Local doc `core/backup`: `{ last, importedAt, snoozedAt, pending: { at, how }, retry, keepAsked }`. It belongs to the device: never
   synced, left out by `exportAll`, ignored by `importAll` (`NOT_IN_BACKUP`), removed by `clearAll`.
@@ -196,17 +199,46 @@ The `prs` stored in a workout are kept for older app versions and are not shown.
 | training | `activeWorkout` | doc, local | in-progress workout + rest timer end |
 | ranks | (Rank Developer) | | e.g. per-exercise best e1RM + announced tiers; document in handover |
 
-## 4. Sync (later)
+## 4. Sync (optional, between the user's own devices)
 
-Not active. `js/core/sync.js` defines the adapter seam (`push({deviceId, changes})`, `pull({deviceId, cursor})`).
-The outbox is compacted (latest change per record) and carries `seq`, `ts`, `deviceId`. Merge rule planned:
-last-write-wins per record on `updatedAt`, tombstones win over older puts. No module code changes are needed.
+Off until the user enters a sync code (Settings → Sync). Without it the app works exactly as before; sync never blocks anything.
+Files: `js/core/sync.js` (engine + `startAuto`), `sync-view.js` (Settings card), `crypt.js` + `words.js` (code, keys,
+encryption), `safety.js` (safety copy), server `netlify/sync-core.mjs` (Netlify Function `netlify/functions/sync.mjs`, locally
+`serve.js` with a memory store). Same origin (`POST /api/sync`): no CSP change.
+
+- **Code:** 6 words of the EFF list (7772 words, ≈ 77 bit), never stored. PBKDF2-SHA256 1.2 M rounds (salt `fitquest-sync-v1`) → HKDF:
+  AES-GCM-256 key (stays on the device) and a token (Bearer). The server knows only SHA-256(token), the **fingerprint**.
+- **Device-only doc** `core/sync` (in `LOCAL_KEYS` and `NOT_IN_BACKUP`): `{ on, keyRaw, token, hash, cursor, epoch, joined, status,
+  lastOk, lastTry, next }`. `status`: ok, offline, error, locked (code refused), too_big, not_set_up, wiped, change_pending.
+- **Package:** gzip + AES-GCM, `{ v: 1, from, at, full, changes: [{ kind, module, name, id?, rec }] }`. A device that has not joined
+  (turned on, or a code entered again) sends `store.syncState()` (everything, tombstones included), afterwards only the outbox.
+- **Merge:** `store.applyRemote(changes)`: per record / doc the version with the later `updatedAt` wins, then higher `rev`, then the
+  tombstone, then the larger JSON (`wins()`, same result on every device). No echo into the outbox; a pending local change that lost
+  is dropped from it. Device-only names and malformed entries are skipped. All or nothing.
+- **When:** at start, back in front (≥ 1 min since the last), going to the back with pending changes, back online, 20 s after a
+  change; never while a module is `busy()`. Offline / 5xx / 429: pauses of 1, 2, 5, 15, 60 min. **401, 413, 503 (not set up), 409:
+  no retry by itself** until the user acts.
+- **First join with data on both sides:** safety copy (IndexedDB `fitquest-safety`, newest 3, restorable in Settings; restoring turns
+  sync off first). Without a copy nothing is merged.
+- **Change code:** the device stores the new keys (`next`) before it asks. Server: writes the full package under the new generation,
+  then the conditional write of `auth` (Blobs `onlyIfMatch` / `onlyIfNew`) is the commit; a second device that was later gets 409.
+  Interrupted: new token accepted → use it; old one accepted → "Try again" / "Keep old code"; neither → "Enter the current sync code".
+  Other devices get 401, keep their outbox, and send everything once the new code is entered.
+- **Delete cloud data:** all packages go, `auth.wipedAt` is set; other devices get `wiped` at their next sync and turn off. Data on
+  the devices stays. **Turn off** only forgets the code on this device.
+- **Reset all data:** sync on → tombstones go out (deletes on all devices, the dialog says so); sync off → `clearAll({ forget: true })`.
+- **Server limits** (`LIMITS`): 1 MB per request, 30 requests/min per address (+ Netlify `rateLimit` 30/60 s), 120/min in all, pack hint
+  above 100 packages, refuse above 400, cursor overlap 2 min. Order of checks: 405 → 413 → 401 (format) → 503 → 429 → 401 (cached,
+  no storage) → storage. Errors: 500 without details; nothing of a request is logged.
+- **Server storage** (Netlify Blobs `fq-sync`, eu-central-1, strong): `auth` `{ base, hash, at, wipedAt? }`, packages
+  `p/<gen>/<ms>-<device>-<rand>`, gen = first 20 hex of sha256(valid fingerprint). Valid fingerprint = `auth.hash` while
+  `auth.base` = `SYNC_ACCESS_HASH`, else `SYNC_ACCESS_HASH` itself (new start key at Netlify = emergency reset).
 
 ## 5. Design & security rules
 
 - Colors, spacing, radii, motion only via tokens in `css/tokens.css`; module CSS scoped under `.screen--<id>` or `.<id>-*`.
 - Animations use `--fq-dur-*` (they become 0 under reduced motion); JS effects check `ctx.settings.motionAllowed()`.
 - CSP (`index.html`) allows only same-origin scripts/styles: no inline `<script>`, no `style="…"` attributes, no CDNs,
-  no network calls (only exception, approved by the user for Nutrition:
+  no network calls except to the own origin (`/api/analyze`, `/api/sync`) and the one exception approved by the user for Nutrition:
   `connect-src` allows `world.openfoodfacts.org` and `search.openfoodfacts.org`). Set dynamic CSS with `el.style.setProperty(...)`.
 - User text only via `textContent` / `ui.h()` children — never `innerHTML` with user data.

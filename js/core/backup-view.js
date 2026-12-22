@@ -7,7 +7,7 @@ import { daysAgo, keepData } from './backup.js';
 const { h } = ui;
 const PRIVATE_HINT = 'The file contains personal data (weight, meals, workouts). Keep it in a safe place of your own.';
 
-export function createBackupView({ store, backup, now = () => Date.now() }) {
+export function createBackupView({ store, backup, now = () => Date.now(), where = () => 'Stored only on this device' }) {
   let running = false; // an export is under way (share menu open)
   let blocked = false; // this device neither shared nor downloaded the file by itself: offer "Download instead"
   let card = null; // { el, draw } of the start page that is open
@@ -101,7 +101,7 @@ export function createBackupView({ store, backup, now = () => Date.now() }) {
     settings({ onImport }) {
       box = view(() => {
         const kind = backup.notice();
-        return ui.card({ title: 'Your data', subtitle: 'Stored only on this device' },
+        return ui.card({ title: 'Your data', subtitle: where() },
           h('div', { class: 'backup__part' },
             h('p', { class: 'backup__last' }, backup.label()),
             kind === 'question' ? question() : kind === 'retry' ? h('div', {}, title(RETRY[0]), text(RETRY[1])) : null,

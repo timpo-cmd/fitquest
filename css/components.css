@@ -148,3 +148,13 @@ input[type="date"].fq-input { -webkit-appearance: none; appearance: none; displa
 .fq-sheet__head { display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--fq-s4); }
 @keyframes fq-sheet-in { from { transform: translate(-50%, 100%); } to { transform: translate(-50%, 0); } }
 @keyframes fq-fade { from { opacity: 0; } to { opacity: 1; } }
+
+/* sync (js/core/sync-view.js): card in Settings, "Change sync code" sheet */
+.sync__form { display: flex; gap: var(--fq-s2); flex-wrap: wrap; }
+.sync__form .fq-input { flex: 1 1 12rem; min-width: 0; }
+.sync__code { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--fq-s2) var(--fq-s4); margin: 0; padding-left: 1.6em; font-size: var(--fq-fs-lg); font-weight: 650; }
+.sync__code li { overflow-wrap: anywhere; }
+.sync__busy { font-style: italic; }
+.sync__message { margin: 0; }
+.sync__message:focus { outline: none; }
+.sync__message--danger { color: var(--fq-danger); }

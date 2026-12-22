@@ -1,0 +1,5 @@
+# Netlify settings for FitQuest (used by "npm run deploy", see README "Sync").
+# The web files are copied into .deploy/ by scripts/deploy.mjs; the sync function lives in netlify/functions.
+[build]
+  publish = ".deploy"
+  functions = "netlify/functions"

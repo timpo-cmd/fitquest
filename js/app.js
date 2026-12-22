@@ -3,7 +3,9 @@
 import { createStore } from './core/storage.js';
 import { createBus } from './core/events.js';
 import { createRouter } from './core/router.js';
-import { createSync } from './core/sync.js';
+import { createSync, httpAdapter, startAuto } from './core/sync.js';
+import { createSyncView } from './core/sync-view.js';
+import { createSafety } from './core/safety.js';
 import { watchUpdates } from './core/update.js';
 import { createBackup, keepData } from './core/backup.js';
 import { createBackupView } from './core/backup-view.js';
@@ -25,12 +27,15 @@ const DEFAULT_SETTINGS = { units: 'kg', reducedMotion: 'system' }; // reducedMot
 const store = createStore();
 store.migrate('core', {}); // core migrations go here: { 2: (store) => {...} }
 const bus = createBus({ store });
-const sync = createSync({ store }); // no adapter -> local-only
 const profileService = createProfile({ store, bus }); // shared profile + bodyweight log (js/core/profile.js)
 const profileView = readonlyProfile(profileService);
 const settingsDoc = store.doc('core', 'settings');
 const backup = createBackup({ store }); // last backup + reminder (js/core/backup.js)
-const backupView = createBackupView({ store, backup });
+// sync between the user's own devices, off until a code is entered (js/core/sync.js, docs/CONTRACT.md §4)
+const safety = createSafety();
+const sync = createSync({ store, http: httpAdapter(), safety, onApplied: dataArrived });
+const syncView = createSyncView({ sync, store, safety, onRestore: restoreCopy });
+const backupView = createBackupView({ store, backup, where: () => (sync.isOn() ? 'On this device, synced encrypted' : 'Stored only on this device') });
 const getSettings = () => ({ ...DEFAULT_SETTINGS, ...settingsDoc.get({}) });
 
 const els = {
@@ -141,6 +146,22 @@ const router = createRouter({
   },
 });
 
+// ---- data from another device ----
+const busyNow = () => MODULES.some((m) => { try { return !!m.busy?.(); } catch { return false; } });
+/** After a merge: modules catch up (app.data.changed), the screen is drawn again unless the user is typing or a sheet is open. */
+function dataArrived(modules) {
+  bus.emit('app.data.changed', { source: 'sync', modules });
+  const typing = document.activeElement?.matches?.('input, textarea, select, [contenteditable]');
+  if (!typing && !document.querySelector('#sheets > *') && !busyNow()) router.refresh();
+}
+function restoreCopy(dump) {
+  try {
+    store.importAll(dump);
+    ui.toast('Safety copy restored – reloading', { variant: 'success' });
+    setTimeout(() => location.reload(), 600);
+  } catch (e) { ui.toast(`Restore failed: ${e.message}`, { variant: 'danger' }); }
+}
+
 // ---- settings sheet (shell-owned) ----
 /** Hook: a module's settings(ctx, { close }) → Node | null is shown in the Settings sheet (module order). */
 function moduleSettings(close) {
@@ -161,6 +182,7 @@ function openSettings() {
         onChange: (v) => saveSettings({ reducedMotion: v }) }) }),
       ui.field({ label: 'Weight unit', input: ui.segmented({ label: 'Weight unit', value: s.units,
         options: [{ value: 'kg', label: 'kg' }, { value: 'lb', label: 'lb' }], onChange: (v) => saveSettings({ units: v }) }) }),
+      syncView.settings(),
       backupView.settings({ onImport: importBackup }),
       ui.button({ label: 'Reset all data', variant: 'danger', block: true, onClick: resetAll }),
       ui.h('p', { class: 'fq-card__subtitle' }, `FitQuest v${APP_VERSION} · contract v${contract.CONTRACT_VERSION}`)),
@@ -172,7 +194,8 @@ function importBackup() {
   const picker = ui.h('input', { type: 'file', accept: 'application/json,.json,text/plain,application/octet-stream' });
   picker.addEventListener('change', async () => {
     const file = picker.files?.[0]; if (!file) return;
-    if (!await ui.confirmDialog({ title: 'Import backup?', text: 'Your profile on this device is replaced by the one in the backup, including height, goal and goal weight. So are your bodyweight log, meals, plans and workouts. To keep the current data, export a backup first.', confirmLabel: 'Import', danger: true })) return;
+    const synced = sync.isOn() ? ' Sync is on: your other devices get the same data at the next sync.' : '';
+    if (!await ui.confirmDialog({ title: 'Import backup?', text: `Your profile on this device is replaced by the one in the backup, including height, goal and goal weight. So are your bodyweight log, meals, plans and workouts. To keep the current data, export a backup first.${synced}`, confirmLabel: 'Import', danger: true })) return;
     try {
       store.importAll(JSON.parse(await file.text()));
       try { backup.imported(); } catch (err) { console.warn('[app] import time not stored', err); }
@@ -183,8 +206,12 @@ function importBackup() {
   picker.click();
 }
 async function resetAll() {
-  if (await ui.confirmDialog({ title: 'Reset FitQuest?', text: 'This deletes your profile, bodyweight log, goals, meals, plans, workouts and ranks on this device.', confirmLabel: 'Delete everything', danger: true })) {
-    store.clearAll();
+  const on = sync.isOn();
+  const text = on ? 'Sync is on: this deletes your profile, bodyweight log, goals, meals, plans, workouts and ranks on this device AND on your other devices at their next sync. To clear only this device, turn sync off first.'
+    : 'This deletes your profile, bodyweight log, goals, meals, plans, workouts and ranks on this device.';
+  if (await ui.confirmDialog({ title: 'Reset FitQuest?', text, confirmLabel: 'Delete everything', danger: true })) {
+    if (on) store.clearAll({ keep: ['fq:d:core:sync'] }); // the deletion reaches the other devices
+    else store.clearAll({ forget: true }); // like a new device: nothing left that a later sync could send
     location.reload();
   }
 }
@@ -196,6 +223,7 @@ document.getElementById('boot-msg')?.remove();
 bus.emit('app.ready', { version: APP_VERSION });
 router.start();
 keepData({ store, backup });
+startAuto({ sync, store, busy: busyNow });
 
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
   watchUpdates({ container: navigator.serviceWorker });
