@@ -6,6 +6,13 @@ export const MAX_BYTES = 1_500_000;
 const START_EDGE = 1600;
 const TIMEOUT_MS = 150_000; // the analysis itself can take about 90 s
 
+const LOCAL_HOSTS = ['localhost', '127.0.0.1', '[::1]', '::1'];
+
+/** The analysis runs only through serve.js on this PC (it accepts nothing but localhost), not on the web copy or a phone. */
+export function analysisAvailable(hostname = globalThis.location?.hostname) {
+  return LOCAL_HOSTS.includes(String(hostname ?? '').toLowerCase());
+}
+
 const num = (v) => (Number.isFinite(v) && v > 0 ? v : 0);
 
 /** A usable item, or null if it has no portion to scale. */

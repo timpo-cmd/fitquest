@@ -5,7 +5,7 @@
 // So: raise CACHE_VERSION with EVERY change to a file of the app, otherwise nobody gets it (js/core/update.js looks for it).
 // Every js/css file belongs in PRECACHE (tests/integration.test.mjs checks). Files that are loaded later than at the start
 // (muscle-art-*.js) keep their name: a page still open from the old version asks the new one for them.
-const CACHE_VERSION = 'fitquest-v19';
+const CACHE_VERSION = 'fitquest-v20';
 const PRECACHE = [
   './', './index.html', './manifest.webmanifest',
   './css/tokens.css', './css/base.css', './css/components.css',

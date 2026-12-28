@@ -7,7 +7,7 @@ import { createBus } from '../js/core/events.js';
 import * as ui from '../js/core/ui.js';
 import { createTracker } from '../js/modules/nutrition/tracker.js';
 import { createViews } from '../js/modules/nutrition/views.js';
-import { createAnalyzer, compressImage, rescale, MAX_BYTES } from '../js/modules/nutrition/photo.js';
+import { createAnalyzer, compressImage, rescale, analysisAvailable, MAX_BYTES } from '../js/modules/nutrition/photo.js';
 
 const ITEMS = [
   { name: 'Rice', grams: 200, kcal: 260, protein: 5, carbs: 56, fat: 0.6, confidence: 0.9 },
@@ -130,14 +130,16 @@ test('photo entries count in the day totals and deleting one emits meal.removed'
 // ---------- UI flow ----------
 const JPEG = 'SkZJRi1QSE9UTy1NQVJLRVI=';
 
-function screen({ analyze, compress, getUserMedia } = {}) {
+function screen({ analyze, compress, getUserMedia, available } = {}) {
   installDom();
   const env = setup();
   const calls = [];
+  const compressed = { count: 0 };
   const photo = {
     analyze: async (image, opts) => { calls.push({ image, ...opts }); return (analyze ?? (async () => structuredClone(ITEMS)))(image, opts, calls.length); },
-    compress: compress ?? (async () => JPEG),
+    compress: async (source) => { compressed.count += 1; return (compress ?? (async () => JPEG))(source); },
     getUserMedia,
+    ...(available === undefined ? {} : { available }),
   };
   const views = createViews({ tracker: env.tracker, off: {}, db: env.db, photo });
   const root = document.createElement('section');
@@ -157,7 +159,7 @@ function screen({ analyze, compress, getUserMedia } = {}) {
     await settle();
   };
   const toReview = async () => { await openPhoto(); await click('I understand, continue'); await pick(); };
-  return { ...env, views, root, sheets, calls, click, openPhoto, pick, toReview };
+  return { ...env, views, root, sheets, calls, compressed, click, openPhoto, pick, toReview };
 }
 const rows = (s) => s.sheets.querySelectorAll('.nutrition-item');
 
@@ -324,4 +326,40 @@ test('closing the sheet stops the camera; a refused camera keeps the file picker
   assert.match(refused.sheets.textContent, /Camera not available/);
   assert.ok(refused.sheets.querySelector('.nutrition-file'));
   refused.views.unmount();
+});
+
+// ---------- away from the PC (Netlify copy, phone) ----------
+test('the analysis exists only on this PC (localhost)', () => {
+  for (const host of ['localhost', '127.0.0.1', '[::1]', 'LOCALHOST']) assert.equal(analysisAvailable(host), true, host);
+  for (const host of ['fitquest-timo7.netlify.app', '192.168.1.20', '', undefined, null]) assert.equal(analysisAvailable(host), false, String(host));
+});
+
+test('away from the PC, Photo says so calmly, sends nothing and offers search and barcode', async () => {
+  const s = screen({ available: false });
+  await s.openPhoto();
+  assert.match(s.sheets.textContent, /Photo analysis works only on your PC at home\./);
+  assert.match(s.sheets.textContent, /Use search, barcode or a saved meal\./);
+  assert.doesNotMatch(s.sheets.textContent, /Anthropic|failed|error/i, 'no privacy question and no error');
+  assert.equal(s.sheets.querySelector('.nutrition-file'), null, 'no camera or file picker');
+  assert.ok(!byText(s.sheets, 'button', 'Saved meals'), 'no saved meals yet');
+  assert.equal(s.db.doc('photoConsent', { local: true }).get(false), false, 'consent is not touched');
+  await s.click('Barcode');
+  assert.ok(fieldInput(s.sheets, 'Barcode'), 'the barcode sheet opens');
+  await s.click('✕');
+  await s.openPhoto();
+  await s.click('Search food');
+  assert.match(s.sheets.textContent, /Search food/);
+  assert.equal(s.calls.length + s.compressed.count, 0, 'nothing compressed or sent');
+  s.views.unmount();
+});
+
+test('away from the PC, a saved meal is one tap away', async () => {
+  const s = screen({ available: false });
+  s.tracker.logPhoto([entry('Oats', 350)], { mealGroup: 'breakfast' });
+  s.tracker.meals.create({ name: 'My breakfast', mealGroup: 'breakfast', entries: s.tracker.entries() });
+  await s.openPhoto();
+  await s.click('Saved meals');
+  assert.match(s.sheets.textContent, /Saved meals.*My breakfast/s);
+  assert.equal(s.calls.length + s.compressed.count, 0);
+  s.views.unmount();
 });

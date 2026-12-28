@@ -87,7 +87,8 @@ tests/                  node --test
 Everything is stored in this browser's localStorage under `fq:*`. No analytics, no accounts. The only outside
 requests are the food search and barcode lookup (they send the search term or barcode to Open Food Facts) and
 photo logging: the picture is resized on the device and sent through the local server to Anthropic for analysis.
-It asks before the first use, the app never stores the photo, and nothing is logged until you confirm the result.
+Photo logging works only on the PC (`npm start`, localhost); elsewhere (the Netlify copy, a phone) "Photo" says so
+and offers search, barcode or a saved meal, and nothing is sent. It asks before the first use, the app never stores the photo, and nothing is logged until you confirm the result.
 Clearing the browser's site data deletes everything, so export a backup now and then (⚙ → Export backup; the app
 reminds you after 14 days). The file holds personal data (weight, meals, workouts): keep it in a safe place of your own.
 Importing a backup overwrites the data on the device (it asks first). Sync (optional, off by default) sends only data that

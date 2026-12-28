@@ -1,7 +1,7 @@
 // Screen and sheets of the nutrition tracker. Owner: Nutrition Developer.
 // User and Open Food Facts text only goes through ui.h() children (textContent), never innerHTML.
 import { scaleMacros, isBarcode } from './logic.js';
-import { createAnalyzer, compressImage } from './photo.js';
+import { createAnalyzer, compressImage, analysisAvailable } from './photo.js';
 import { photoSheet } from './photo-view.js';
 import { editMealSheet, foodCount, mealTotals, saveMealSheet } from './meals-view.js';
 import { mondayOf } from './week.js';
@@ -21,6 +21,7 @@ function mealByTime(hour = new Date().getHours()) {
 function browserPhoto() {
   const media = globalThis.navigator?.mediaDevices;
   return {
+    available: analysisAvailable(),
     analyze: createAnalyzer(),
     compress: (source) => compressImage(source),
     getUserMedia: media?.getUserMedia ? (c) => media.getUserMedia(c) : undefined,
@@ -295,6 +296,8 @@ export function createViews({ tracker, off, db, photo }) {
       mealSelect: () => mealSelect(group),
       save: (items, mealGroup) => attempt(() => tracker.logPhoto(items, { mealGroup }), 'Added'),
       fallbacks: [{ label: 'Quick add', run: () => quickAdd(group) }, { label: 'Search food', run: () => search(group) }],
+      elsewhere: [{ label: 'Search food', run: () => search(group) }, { label: 'Barcode', run: () => barcode(group) },
+        ...(tracker.meals.list().length ? [{ label: 'Saved meals', run: () => addMenu(group) }] : [])],
     });
   }
 

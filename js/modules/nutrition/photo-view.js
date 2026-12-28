@@ -5,8 +5,9 @@ import { rescale } from './photo.js';
 /**
  * open(title, content, onClose) shows the sheet; save(items, mealGroup) logs and closes it (false = refused).
  * fallbacks: [{ label, run }] offered when the analysis fails.
+ * elsewhere: [{ label, run }] offered instead of the camera where no analysis exists (photo.available === false).
  */
-export function photoSheet({ ui, db, photo, open, mealSelect, save, fallbacks }) {
+export function photoSheet({ ui, db, photo, open, mealSelect, save, fallbacks, elsewhere = fallbacks }) {
   const consent = db.doc('photoConsent', { local: true });
   const getUserMedia = photo.getUserMedia;
   const body = ui.h('div', { class: 'fq-form nutrition-photo' });
@@ -29,6 +30,16 @@ export function photoSheet({ ui, db, photo, open, mealSelect, save, fallbacks })
       ui.h('p', {}, 'Your photo is sent to Anthropic (Claude) through the local FitQuest server to estimate the food on it.'),
       note('FitQuest does not save the photo. Avoid pictures with people or personal documents. The results are estimates.'),
       ui.button({ label: 'I understand, continue', variant: 'primary', block: true, onClick: () => { consent.set(true); picker(); } }),
+      cancel());
+  }
+
+  /** Away from the PC: say so calmly before any photo is taken, so nothing is sent anywhere. */
+  function unavailable() {
+    show(
+      ui.h('p', { role: 'status' }, 'Photo analysis works only on your PC at home.'),
+      note('Use search, barcode or a saved meal.'),
+      ui.h('div', { class: 'fq-row nutrition-actions' }, elsewhere.map((f) => ui.button({ label: f.label, onClick: f.run }))),
+      note('On your PC, open FitQuest at localhost:8080 to analyze a photo.'),
       cancel());
   }
 
@@ -179,6 +190,7 @@ export function photoSheet({ ui, db, photo, open, mealSelect, save, fallbacks })
     request?.abort();
     stopCamera();
   });
-  if (consent.get(false)) picker();
+  if (photo.available === false) unavailable();
+  else if (consent.get(false)) picker();
   else privacy();
 }
