@@ -8,7 +8,8 @@ let handle = null; // kept while the instance is warm (rate limit and the short 
 
 export default async (request, context) => {
   handle ??= createSyncHandler({
-    blobs: netlifyBlobs(getStore({ name: 'fq-sync', region: 'eu-central-1', consistency: 'strong' })),
+    // opened anew for every access: Netlify's storage token comes with each request and expires while the instance is still warm
+    blobs: netlifyBlobs(() => getStore({ name: 'fq-sync', region: 'eu-central-1', consistency: 'strong' })),
     accessHash: () => Netlify.env.get('SYNC_ACCESS_HASH'),
   });
   return handle(request, { ip: context.ip });

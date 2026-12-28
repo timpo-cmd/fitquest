@@ -48,13 +48,13 @@ export function memoryBlobs() {
   };
 }
 
-/** Netlify Blobs store → the interface above. */
-export function netlifyBlobs(store) {
+/** open(): the Netlify Blobs store with the token of the current request → the interface above. */
+export function netlifyBlobs(open) {
   return {
-    async get(key) { const r = await store.getWithMetadata(key, { type: 'text' }); return r ? { text: r.data, etag: r.etag } : null; },
-    async set(key, text, opts = {}) { const r = await store.set(key, text, opts); return { modified: r?.modified !== false }; },
-    async list(prefix) { const { blobs } = await store.list({ prefix }); return blobs.map((b) => b.key).sort(); },
-    async delete(key) { await store.delete(key); },
+    async get(key) { const r = await open().getWithMetadata(key, { type: 'text' }); return r ? { text: r.data, etag: r.etag } : null; },
+    async set(key, text, opts = {}) { const r = await open().set(key, text, opts); return { modified: r?.modified !== false }; },
+    async list(prefix) { const { blobs } = await open().list({ prefix }); return blobs.map((b) => b.key).sort(); },
+    async delete(key) { await open().delete(key); },
   };
 }
 
