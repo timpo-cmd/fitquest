@@ -3,7 +3,11 @@
 Decided with the owner on 2026-12-20/21. Build these in their own sessions (mode "Planung", then "Feature bauen").
 
 ## Wanted (functional, not design)
-17. Photo analysis online: on hold, stays on the PC (serve.js with `claude -p`). Clarified 2026-12-25, tested 2026-12-28.
+17. Photo analysis online: server built 2026-12-28 with **Netlify AI Gateway** (Claude Sonnet 5.5 on the free plan; owner agreed).
+    - Trial deploy, the same 5 photos against the PC analysis: drink and bar equal, pasta equal, burger plate -9 %, pizza -23 %;
+      3-11 s and 0.5-1 credit per photo. Haiku 5.5 is 10 times cheaper but was 27-44 % over on the pizza.
+    - From the PC (`netlify dev`) the gateway refuses the free plan (403 free_direct_disabled); only deployed functions work.
+    Earlier search, before the gateway was known:
     Owner rules: never pay (no card, no paid plan); photos must not be used for training or kept longer than needed.
     - Claude API: no free tier (min. 5 USD with a card); API credits only in Max/Ultra/Team, the owner has Pro.
     - Gemini free tier: rejected, too unsure whether the photos are used for training.
@@ -12,8 +16,6 @@ Decided with the owner on 2026-12-20/21. Build these in their own sessions (mode
       off on 2 of 5 (burger plate -31 %, pizza -42 % and called it a pepperoni pizza). Packaged products and pasta
       were close. Clearly worse, so not used.
     - On the device / home Wi-Fi only: not possible (no model for phones; an https page cannot call the PC by http).
-    - Since 2026-12-28 the Netlify copy and the phone say so on "Photo" and offer search, barcode or saved meals.
-    A new test is worth it only when a clearly better free model exists that does not train on the owner's data.
 
 ## Netlify credits (Free plan: 300 per month, hard limit, never charged; when used up all sites pause until the next month)
 - **Every production deploy costs 15 credits** (= 20 deploys a month). Collect changes, deploy rarely. Deploy previews cost 0.

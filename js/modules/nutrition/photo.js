@@ -1,16 +1,15 @@
 // Photo analysis client and on-device compression. Owner: Nutrition Developer. No UI, so it runs in node tests.
 // Privacy: the picture only lives in memory. It is never written to storage.
 import { round1 } from './logic.js';
+import { ANALYZE_URL } from '../../config.js';
 
 export const MAX_BYTES = 1_500_000;
 const START_EDGE = 1600;
 const TIMEOUT_MS = 150_000; // the analysis itself can take about 90 s
 
-const LOCAL_HOSTS = ['localhost', '127.0.0.1', '[::1]', '::1'];
-
-/** The analysis runs only through serve.js on this PC (it accepts nothing but localhost), not on the web copy or a phone. */
-export function analysisAvailable(hostname = globalThis.location?.hostname) {
-  return LOCAL_HOSTS.includes(String(hostname ?? '').toLowerCase());
+/** The public service (HTTPS) asks for the sign-in; the plain http server on the PC (serve.js) does not. */
+export function signInNeeded(protocol = globalThis.location?.protocol) {
+  return protocol !== 'http:';
 }
 
 const num = (v) => (Number.isFinite(v) && v > 0 ? v : 0);
@@ -35,16 +34,16 @@ export function rescale(item, grams) {
   };
 }
 
-/** Returns analyze(base64Jpeg, { signal }) -> items. Every failure is an Error with a readable message. */
-export function createAnalyzer({ fetch: doFetch = (...a) => globalThis.fetch(...a) } = {}) {
-  return async function analyze(image, { signal } = {}) {
+/** Returns analyze(base64Jpeg, { signal, token }) -> items. Every failure is an Error with a readable message and maybe a code. */
+export function createAnalyzer({ url = ANALYZE_URL, fetch: doFetch = (...a) => globalThis.fetch(...a) } = {}) {
+  return async function analyze(image, { signal, token } = {}) {
     const timeout = AbortSignal.timeout(TIMEOUT_MS);
     let res;
     let body = null;
     try {
-      res = await doFetch('/api/analyze', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+      res = await doFetch(url, {
+        method: 'POST', cache: 'no-store', credentials: 'omit',
+        headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
         body: JSON.stringify({ image, mimeType: 'image/jpeg' }),
         signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
       });
@@ -53,7 +52,10 @@ export function createAnalyzer({ fetch: doFetch = (...a) => globalThis.fetch(...
     }
     try { body = await res.json(); }
     catch { /* not JSON: judged by the status below */ }
-    if (!res.ok) throw new Error(body?.error?.message || `The analysis failed (${res.status}).`);
+    if (!res.ok) {
+      const code = body?.error?.code ?? (res.status === 401 ? 'unauthorized' : undefined);
+      throw Object.assign(new Error(body?.error?.message || `The analysis failed (${res.status}).`), { code });
+    }
     if (!Array.isArray(body?.items)) throw new Error('The analysis sent an unexpected answer.');
     if (!body.items.length) throw new Error('No food was recognised in this picture.');
     const items = body.items.map(cleanItem).filter(Boolean);

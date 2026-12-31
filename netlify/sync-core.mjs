@@ -7,6 +7,8 @@
 //           p/<gen>/<13-digit ms>-<device>-<random>   one encrypted package; gen = first 20 hex of sha256(valid fingerprint)
 // Valid fingerprint: auth.hash while auth.base is the current SYNC_ACCESS_HASH, else SYNC_ACCESS_HASH itself (the start key; a
 // new start key at Netlify therefore resets everything to it).
+// More people (accounts): SYNC_MORE_HASHES lists further start keys. Each has the same records under u/<first 20 hex of its start
+// key>/, so a code only ever reaches the data of its own account.
 // Requests (JSON): { op: 'sync', device, cursor, epoch, join, pack? } | { op: 'compact', device, upto, pack }
 //                  { op: 'rotate', device, hash, pack } | { op: 'wipe' }
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
@@ -70,6 +72,58 @@ const timeOf = (key) => Number(key.split('/').pop().slice(0, 13));
 const deviceOf = (key) => { const last = key.split('/').pop(); return last.slice(14, last.lastIndexOf('-')); };
 const same = (a, b) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 
+/** The part of a store below one prefix, as a store of its own. */
+const below = (blobs, prefix) => ({
+  get: (key) => blobs.get(prefix + key),
+  set: (key, text, opts) => blobs.set(prefix + key, text, opts),
+  list: async (p) => (await blobs.list(prefix + p)).map((key) => key.slice(prefix.length)),
+  delete: (key) => blobs.delete(prefix + key),
+});
+
+/** "Authorization: Bearer <token>" → fingerprint of the token, or null. */
+export function fingerprintOf(request) {
+  const token = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(request.headers.get('authorization') ?? '')?.[1];
+  return token ? sha256(token) : null;
+}
+
+/** Who is signed in? Used by sync and by the photo analysis. accessHash(), moreHashes(): environment of the site, read per request. */
+export function createAccounts({ blobs, accessHash, moreHashes = () => '', now = () => Date.now(), cacheMs = LIMITS.cacheMs }) {
+  const seen = new Map(); // start key → { hash, at }: what "auth" said a moment ago
+  const list = () => {
+    const main = accessHash();
+    if (!HEX64.test(main ?? '')) return [];
+    const more = [...new Set(String(moreHashes() ?? '').split(/[\s,]+/))].filter((h) => HEX64.test(h) && h !== main);
+    return [{ env: main, blobs }, ...more.map((env) => ({ env, blobs: below(blobs, `u/${env.slice(0, 20)}/`) }))];
+  };
+  const ruledOut = (env, hash) => {
+    const s = seen.get(env);
+    return !!s && now() - s.at < cacheMs && !same(hash, s.hash) && !same(hash, env);
+  };
+  const saw = (env, hash) => seen.set(env, { hash, at: now() });
+  return {
+    ready: () => list().length > 0,
+    /** Certainly wrong, known without touching the storage. */
+    refuses: (hash) => list().every((a) => ruledOut(a.env, hash)),
+    /** → { env, blobs, stored, rec, current } of the account this fingerprint belongs to, or null. */
+    async find(hash) {
+      for (const a of list()) {
+        if (ruledOut(a.env, hash)) continue;
+        const stored = await a.blobs.get('auth');
+        let rec = null;
+        try { rec = stored ? JSON.parse(stored.text) : null; } catch { rec = null; }
+        if (rec && rec.base !== a.env) rec = null; // a new start key at Netlify: start again from it
+        const current = rec && HEX64.test(rec.hash ?? '') ? rec.hash : a.env;
+        saw(a.env, current);
+        if (same(hash, current)) return { ...a, stored, rec, current };
+      }
+      return null;
+    },
+    /** Does another account use this fingerprint (now, or as its start key)? */
+    async taken(hash, env) { return list().length > 1 && (list().some((a) => a.env !== env && a.env === hash) || !!(await this.find(hash))); },
+    saw,
+  };
+}
+
 async function inParallel(items, n, fn) {
   const out = new Array(items.length);
   let i = 0;
@@ -78,14 +132,14 @@ async function inParallel(items, n, fn) {
 }
 
 /**
- * blobs: store interface above. accessHash(): the SYNC_ACCESS_HASH of the site (start key), read per request.
+ * blobs: store interface above. accessHash(), moreHashes(): SYNC_ACCESS_HASH and SYNC_MORE_HASHES of the site, read per request.
  * Returns handle(request: Request, { ip }) → Response.
  */
-export function createSyncHandler({ blobs, accessHash, now = () => Date.now(), limits = LIMITS }) {
+export function createSyncHandler({ blobs: allBlobs, accessHash, moreHashes, now = () => Date.now(), limits = LIMITS }) {
   const L = { ...LIMITS, ...limits };
   const hits = new Map(); // ip → { start, n }
   let all = { start: 0, n: 0 };
-  let seen = null; // { env, hash, at }: what "auth" said a moment ago
+  const accounts = createAccounts({ blobs: allBlobs, accessHash, moreHashes, now, cacheMs: L.cacheMs });
   let last = 0;
 
   function limit(ip) {
@@ -104,24 +158,22 @@ export function createSyncHandler({ blobs, accessHash, now = () => Date.now(), l
     last = Math.max(now(), last + 1);
     return `p/${gen}/${String(last).padStart(13, '0')}-${device}-${randomBytes(4).toString('hex')}`;
   };
-  async function put(gen, device, pack) {
+  async function put(blobs, gen, device, pack) {
     const key = keyAt(gen, device);
     const r = await blobs.set(key, pack, { onlyIfNew: true });
     if (!r.modified) throw new Error('key taken');
     return key;
   }
-  async function removeAll(keys) { await inParallel(keys, 8, (k) => blobs.delete(k)); }
+  async function removeAll(blobs, keys) { await inParallel(keys, 8, (k) => blobs.delete(k)); }
 
   async function handle(request, { ip = 'unknown' } = {}) {
     if (request.method !== 'POST') throw new Refused(405, 'method', { allow: 'POST' });
     if (Number(request.headers.get('content-length')) > L.maxBody) throw new Refused(413, 'too_big');
-    const token = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(request.headers.get('authorization') ?? '')?.[1];
-    if (!token) throw new Refused(401, 'code');
-    const env = accessHash();
-    if (!HEX64.test(env ?? '')) throw new Refused(503, 'not_set_up');
+    const hash = fingerprintOf(request);
+    if (!hash) throw new Refused(401, 'code');
+    if (!accounts.ready()) throw new Refused(503, 'not_set_up');
     limit(ip);
-    const hash = sha256(token);
-    if (seen && seen.env === env && now() - seen.at < L.cacheMs && !same(hash, seen.hash) && !same(hash, env)) throw new Refused(401, 'code');
+    if (accounts.refuses(hash)) throw new Refused(401, 'code');
 
     const text = await request.text();
     if (text.length > L.maxBody) throw new Refused(413, 'too_big');
@@ -129,13 +181,9 @@ export function createSyncHandler({ blobs, accessHash, now = () => Date.now(), l
     try { body = JSON.parse(text); } catch { throw new Refused(400, 'bad_request'); }
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Refused(400, 'bad_request');
 
-    const stored = await blobs.get('auth');
-    let rec = null;
-    try { rec = stored ? JSON.parse(stored.text) : null; } catch { rec = null; }
-    if (rec && rec.base !== env) rec = null; // a new start key at Netlify: start again from it
-    const current = rec && HEX64.test(rec.hash ?? '') ? rec.hash : env;
-    seen = { env, hash: current, at: now() };
-    if (!same(hash, current)) throw new Refused(401, 'code');
+    const account = await accounts.find(hash);
+    if (!account) throw new Refused(401, 'code');
+    const { env, blobs, stored, rec, current } = account; // from here on only the storage of this account
     const gen = sha256(current).slice(0, 20);
     const { op, device = '', pack } = body;
     if (op !== 'wipe' && !DEVICE.test(device)) throw new Refused(400, 'bad_request');
@@ -149,7 +197,7 @@ export function createSyncHandler({ blobs, accessHash, now = () => Date.now(), l
       let keys = await blobs.list(`p/${gen}/`);
       if (pack) {
         if (keys.length >= L.maxPacks) throw new Refused(507, 'full');
-        keys = [...keys, await put(gen, device, pack)];
+        keys = [...keys, await put(blobs, gen, device, pack)];
       }
       const from = cursor === null ? 0 : Number(cursor) - L.overlapMs;
       const wanted = keys.filter((k) => timeOf(k) >= from && deviceOf(k) !== device);
@@ -159,22 +207,23 @@ export function createSyncHandler({ blobs, accessHash, now = () => Date.now(), l
     }
     if (op === 'compact') {
       if (!pack || !TIME.test(body.upto ?? '')) throw new Refused(400, 'bad_request');
-      const key = await put(gen, device, pack);
+      const key = await put(blobs, gen, device, pack);
       const keys = await blobs.list('p/');
       const old = keys.filter((k) => k !== key && (!k.startsWith(`p/${gen}/`) || timeOf(k) < Number(body.upto) - L.overlapMs));
-      await removeAll(old);
+      await removeAll(blobs, old);
       return { cursor: String(timeOf(key)).padStart(13, '0'), count: keys.length - old.length, t };
     }
     if (op === 'rotate') {
       const next = body.hash;
       if (!HEX64.test(next ?? '') || next === current || next === env || !pack) throw new Refused(400, 'bad_request');
+      if (await accounts.taken(next, env)) throw new Refused(400, 'bad_request');
       const nextGen = sha256(next).slice(0, 20);
-      const key = await put(nextGen, device, pack);
+      const key = await put(blobs, nextGen, device, pack);
       const value = JSON.stringify({ base: env, hash: next, at: Number(t) });
       const r = await blobs.set('auth', value, stored ? { onlyIfMatch: stored.etag } : { onlyIfNew: true });
       if (!r.modified) { await blobs.delete(key); throw new Refused(409, 'changed'); } // another device was first
-      seen = { env, hash: next, at: now() };
-      try { await removeAll((await blobs.list('p/')).filter((k) => !k.startsWith(`p/${nextGen}/`))); } catch { /* the next compact or wipe removes them */ }
+      accounts.saw(env, next);
+      try { await removeAll(blobs, (await blobs.list('p/')).filter((k) => !k.startsWith(`p/${nextGen}/`))); } catch { /* the next compact or wipe removes them */ }
       return { cursor: String(timeOf(key)).padStart(13, '0'), epoch: t, t };
     }
     if (op === 'wipe') {
@@ -182,7 +231,7 @@ export function createSyncHandler({ blobs, accessHash, now = () => Date.now(), l
       const r = await blobs.set('auth', value, stored ? { onlyIfMatch: stored.etag } : { onlyIfNew: true });
       if (!r.modified) throw new Refused(409, 'changed');
       const keys = await blobs.list('p/');
-      await removeAll(keys);
+      await removeAll(blobs, keys);
       return { deleted: keys.length, t };
     }
     throw new Refused(400, 'bad_request');

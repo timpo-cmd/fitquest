@@ -21,6 +21,10 @@
 .nutrition-item .fq-list-item__title { white-space: normal; overflow-wrap: anywhere; }
 .nutrition-item .fq-list-item__main { min-width: 0; grid-template-columns: minmax(0, 1fr); display: grid; gap: var(--fq-s2); justify-items: start; }
 .nutrition-unsure { color: var(--fq-amber); }
+.nutrition-busy { display: flex; align-items: center; gap: var(--fq-s3); min-height: var(--fq-tap); }
+.nutrition-spinner { flex: none; width: 24px; height: 24px; border-radius: 50%; border: 3px solid var(--fq-border-strong); border-top-color: var(--fq-accent); animation: nutrition-spin 0.9s linear infinite; }
+@keyframes nutrition-spin { to { transform: rotate(1turn); } }
+:root[data-reduced-motion="true"] .nutrition-spinner { animation: none; }
 
 /* saved meals */
 .nutrition-undo { display: flex; align-items: center; justify-content: space-between; gap: var(--fq-s3); margin: var(--fq-s2) 0; padding: var(--fq-s2) var(--fq-s3); border-radius: var(--fq-r-md); background: var(--fq-surface-2); font-size: var(--fq-fs-sm); }

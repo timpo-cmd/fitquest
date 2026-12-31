@@ -112,7 +112,7 @@ export function createSyncView({ sync, store, safety, onRestore, now = () => Dat
     const why = s.status === 'wiped' ? 'The cloud data was deleted on another device, so sync turned off here. Your data stays on this device.' : null;
     return [h('p', { class: 'backup__last' }, 'Off'),
       why && text(why),
-      text(`Optional. Your phone and computer share their data, end-to-end encrypted. Enter the ${CODE_WORDS}-word sync code to turn it on. A safety copy of this device is made first.`),
+      text(`This is your sign-in: your phone and computer share their data, end-to-end encrypted, and photo analysis works online. Enter your ${CODE_WORDS}-word sync code. A safety copy of this device is made first.`),
       codeForm('Turn on', turnOn)];
   }
 

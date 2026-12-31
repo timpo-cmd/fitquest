@@ -250,6 +250,9 @@ export function createViews() {
     root.append(...(setup
       ? [
         ui.screenHead({ title: 'Welcome to FitQuest', subtitle: 'Once, for your daily goals and strength ranks. Stays on this device.' }),
+        // a second device takes the profile from the account instead of typing it again (and overwriting it)
+        ctx.account && !ctx.account.signedIn()
+          ? ui.button({ label: 'Already use FitQuest? Sign in', block: true, onClick: () => ctx.account.openSignIn() }) : null,
         ui.card({ glow: true, class: 'profile-setup' }, profileForm({ setup })),
       ]
       : [
@@ -259,7 +262,7 @@ export function createViews() {
         weighInsCard(),
         goalsCard(),
         ui.card({ title: 'Your details' }, profileForm({ setup })),
-      ].filter(Boolean)));
+      ].filter(Boolean)).filter(Boolean));
   }
 
   return {

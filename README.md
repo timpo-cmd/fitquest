@@ -65,7 +65,7 @@ js/core/events.js       event bus
 js/core/storage.js      versioned local storage + sync outbox
 js/core/sync.js         sync engine + auto timing  ·  sync-view.js Settings card  ·  crypt.js / words.js code + encryption
 js/core/safety.js       safety copy (IndexedDB) before a device joins the sync
-netlify/                sync server: sync-core.mjs (logic), functions/sync.mjs (Netlify Function)  ·  netlify.toml
+netlify/                server: sync-core.mjs (sync, accounts), analyze-core.mjs (photo), functions/*.mjs (Netlify Functions)
 scripts/                sync-setup.mjs (first code), deploy.mjs (npm run deploy)
 js/core/router.js       hash router  #/<module>/<params>
 js/core/ui.js           shared UI components
@@ -86,9 +86,9 @@ tests/                  node --test
 
 Everything is stored in this browser's localStorage under `fq:*`. No analytics, no accounts. The only outside
 requests are the food search and barcode lookup (they send the search term or barcode to Open Food Facts) and
-photo logging: the picture is resized on the device and sent through the local server to Anthropic for analysis.
-Photo logging works only on the PC (`npm start`, localhost); elsewhere (the Netlify copy, a phone) "Photo" says so
-and offers search, barcode or a saved meal, and nothing is sent. It asks before the first use, the app never stores the photo, and nothing is logged until you confirm the result.
+photo logging: the picture is resized on the device and sent to Anthropic for analysis, on the PC (`npm start`) through the
+local server, at your Netlify address through your Netlify site. There it works only while sync is on (your sync code is the
+sign-in). Netlify says it does not store what is sent and uses only providers that do not either; it does not mention training. It asks before the first use, the app never stores the photo, and a photo is logged at once; "Change" and "Undo" correct it.
 Clearing the browser's site data deletes everything, so export a backup now and then (⚙ → Export backup; the app
 reminds you after 14 days). The file holds personal data (weight, meals, workouts): keep it in a safe place of your own.
 Importing a backup overwrites the data on the device (it asks first). Sync (optional, off by default) sends only data that
@@ -129,6 +129,18 @@ Without a code nothing changes: the app works offline and without any account, a
 Nothing to do. It syncs when the app opens or goes to the background, when you are back online and 20 s after a change,
 never during a workout. A month costs about 0.5 credits (`docs/BACKLOG.md`).
 
+### Photos
+
+At the Netlify address photo analysis needs nothing else than sync. One photo costs about 1 credit; at most 10 a day per person and
+100 a month in all, so photos cannot use up the 300 credits. Netlify allows the AI only inside a deployed site: `npm start` keeps
+using Claude Code on the PC.
+
+### A second person
+
+Everyone gets a code and data of their own: `npm run sync-setup` shows new words and a start key; answer **N** to "set it now"
+(Y would replace your own key). Add the start key at Netlify as `SYNC_MORE_HASHES` (several: separated by commas), then
+`npm run deploy`. Removing it from the list locks that person out; their encrypted data stays stored.
+
 ### If the code is in the wrong hands
 
 ⚙ → Sync → **Change sync code** (on a device where sync works): write down the new words, type two of them back. The old
@@ -145,3 +157,10 @@ enter its start key at Netlify, `npm run deploy` (15 credits). That resets the c
 - **Reset all data** while sync is on also deletes on the other devices (it says so); turn sync off first to clear one device only.
 
 Local test: `SYNC_ACCESS_HASH=<start key> node serve.js` serves `/api/sync` from memory (gone when the server stops).
+
+## Releases
+
+### 2026-12-28 – photo analysis online (cache `fitquest-v21`)
+- Photo analysis works on the live site: sign in with the 6-word sync code, take or pick a photo, the entry is logged at once (Change/Undo).
+- Netlify deploy `6b32c724c33486def4be6768`. Previous deploy: `6b32b8f3bfcf519b62f6f2d5`.
+- Rollback: Netlify dashboard → site `fitquest-timo7` → Deploys → pick the previous deploy → "Publish deploy". The sync storage format did not change.

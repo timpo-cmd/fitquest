@@ -6,10 +6,12 @@ import { createRouter } from './core/router.js';
 import { createSync, httpAdapter, startAuto } from './core/sync.js';
 import { createSyncView } from './core/sync-view.js';
 import { createSafety } from './core/safety.js';
-import { watchUpdates } from './core/update.js';
+import { watchUpdates, createUpdateCheck } from './core/update.js';
+import { createUpdateView } from './core/update-view.js';
 import { createBackup, keepData } from './core/backup.js';
 import { createBackupView } from './core/backup-view.js';
 import * as ui from './core/ui.js';
+import { SYNC_URL } from './config.js';
 import * as contract from './core/contract.js';
 import { createProfile, readonlyProfile } from './core/profile.js';
 
@@ -33,7 +35,7 @@ const settingsDoc = store.doc('core', 'settings');
 const backup = createBackup({ store }); // last backup + reminder (js/core/backup.js)
 // sync between the user's own devices, off until a code is entered (js/core/sync.js, docs/CONTRACT.md §4)
 const safety = createSafety();
-const sync = createSync({ store, http: httpAdapter(), safety, onApplied: dataArrived });
+const sync = createSync({ store, http: httpAdapter({ url: SYNC_URL }), safety, onApplied: dataArrived });
 const syncView = createSyncView({ sync, store, safety, onRestore: restoreCopy });
 const backupView = createBackupView({ store, backup, where: () => (sync.isOn() ? 'On this device, synced encrypted' : 'Stored only on this device') });
 const getSettings = () => ({ ...DEFAULT_SETTINGS, ...settingsDoc.get({}) });
@@ -60,6 +62,19 @@ function saveSettings(patch) {
   bus.emit('app.settings.changed', { reducedMotion, units: next.units });
 }
 
+/** The sign-in (= sync code) as far as a module may see it. */
+const account = {
+  signedIn: () => { const s = sync.state(); return s.on && s.status !== 'locked'; },
+  token: () => sync.state().token ?? null,
+  openSignIn,
+  /** Sends what is waiting now. 'saved' = it is in the account. */
+  async sync() {
+    let r = await sync.run();
+    if (r.status === 'ok' && sync.pendingCount()) r = await sync.run(); // a run that was already on its way
+    return r.status === 'ok' && !sync.pendingCount() ? 'saved' : 'waiting';
+  },
+};
+
 /** Context handed to each module. db is scoped to the module's own storage namespace. */
 function contextFor(mod) {
   return {
@@ -76,6 +91,7 @@ function contextFor(mod) {
     navigate: (path, opts) => router.navigate(path, opts),
     back: (fallback) => router.back(fallback),
     settings: { get: getSettings, motionAllowed: ui.motionAllowed },
+    account,
     // profile: read-only for everyone; the profile module alone may save / log bodyweight.
     profile: mod.id === 'profile' ? profileService : profileView,
     slots: { fx: els.fx },
@@ -171,6 +187,9 @@ function moduleSettings(close) {
   });
 }
 
+// read before the service worker can switch versions: the version this page was started from
+const updateView = createUpdateView({ check: createUpdateCheck({ container: 'serviceWorker' in navigator ? navigator.serviceWorker : undefined }) });
+
 function openSettings() {
   const s = getSettings();
   ui.sheet({
@@ -184,9 +203,19 @@ function openSettings() {
         options: [{ value: 'kg', label: 'kg' }, { value: 'lb', label: 'lb' }], onChange: (v) => saveSettings({ units: v }) }) }),
       syncView.settings(),
       backupView.settings({ onImport: importBackup }),
+      updateView.settings(),
       ui.button({ label: 'Reset all data', variant: 'danger', block: true, onClick: resetAll }),
       ui.h('p', { class: 'fq-card__subtitle' }, `FitQuest v${APP_VERSION} · contract v${contract.CONTRACT_VERSION}`)),
   });
+}
+
+/** Only the sync card, for "Sign in" (e.g. from the photo sheet). The screen is redrawn afterwards with the account's data. */
+function openSignIn() {
+  ui.sheet({ title: 'Sign in', content: ui.h('div', { class: 'fq-form' }, syncView.settings()), onClose: () => {
+    // a new device that just got its profile from the account leaves the setup screen
+    if (location.hash.startsWith('#/profile/setup') && profileService.isComplete()) router.navigate(DEFAULT_ROUTE);
+    else router.refresh();
+  } });
 }
 
 function importBackup() {
@@ -225,7 +254,7 @@ router.start();
 keepData({ store, backup });
 startAuto({ sync, store, busy: busyNow });
 
-if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+if ('serviceWorker' in navigator && window.isSecureContext) { // HTTPS, or the PC's own server
   watchUpdates({ container: navigator.serviceWorker });
 }
 

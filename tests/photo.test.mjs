@@ -7,7 +7,7 @@ import { createBus } from '../js/core/events.js';
 import * as ui from '../js/core/ui.js';
 import { createTracker } from '../js/modules/nutrition/tracker.js';
 import { createViews } from '../js/modules/nutrition/views.js';
-import { createAnalyzer, compressImage, rescale, analysisAvailable, MAX_BYTES } from '../js/modules/nutrition/photo.js';
+import { createAnalyzer, compressImage, rescale, signInNeeded, MAX_BYTES } from '../js/modules/nutrition/photo.js';
 
 const ITEMS = [
   { name: 'Rice', grams: 200, kcal: 260, protein: 5, carbs: 56, fat: 0.6, confidence: 0.9 },
@@ -130,7 +130,17 @@ test('photo entries count in the day totals and deleting one emits meal.removed'
 // ---------- UI flow ----------
 const JPEG = 'SkZJRi1QSE9UTy1NQVJLRVI=';
 
-function screen({ analyze, compress, getUserMedia, available } = {}) {
+/** The shell's ctx.account as a stand-in. */
+function fakeAccount({ signedIn = true, sync = async () => 'saved' } = {}) {
+  const account = { in: signedIn, opened: 0, syncs: 0 };
+  account.signedIn = () => account.in;
+  account.token = () => (account.in ? 'tok-1' : null);
+  account.openSignIn = () => { account.opened += 1; };
+  account.sync = async () => { account.syncs += 1; return sync(); };
+  return account;
+}
+
+function screen({ analyze, compress, getUserMedia, needsSignIn = false, account = fakeAccount() } = {}) {
   installDom();
   const env = setup();
   const calls = [];
@@ -139,11 +149,11 @@ function screen({ analyze, compress, getUserMedia, available } = {}) {
     analyze: async (image, opts) => { calls.push({ image, ...opts }); return (analyze ?? (async () => structuredClone(ITEMS)))(image, opts, calls.length); },
     compress: async (source) => { compressed.count += 1; return (compress ?? (async () => JPEG))(source); },
     getUserMedia,
-    ...(available === undefined ? {} : { available }),
+    needsSignIn,
   };
   const views = createViews({ tracker: env.tracker, off: {}, db: env.db, photo });
   const root = document.createElement('section');
-  views.mount(root, { ui, bus: env.bus, settings: { get: () => ({ units: 'kg' }) } });
+  views.mount(root, { ui, bus: env.bus, account, settings: { get: () => ({ units: 'kg' }) } });
   const sheets = document.getElementById('sheets');
   const click = async (label, from = sheets) => {
     const b = byText(from, 'button', label);
@@ -158,8 +168,9 @@ function screen({ analyze, compress, getUserMedia, available } = {}) {
     input.fire('change');
     await settle();
   };
-  const toReview = async () => { await openPhoto(); await click('I understand, continue'); await pick(); };
-  return { ...env, views, root, sheets, calls, compressed, click, openPhoto, pick, toReview };
+  /** Consent, pick a picture, wait for the result. */
+  const toResult = async () => { await openPhoto(); await click('I understand, continue'); await pick(); };
+  return { ...env, views, root, sheets, calls, compressed, account, click, openPhoto, pick, toResult };
 }
 const rows = (s) => s.sheets.querySelectorAll('.nutrition-item');
 
@@ -181,76 +192,96 @@ test('first use shows the privacy note; Cancel sends nothing and asks again next
   s.views.unmount();
 });
 
-test('review shows confidence and logs only after confirmation', async () => {
+test('the result is logged by itself, shown with confidence, and saved to the account', async () => {
   const s = screen();
-  await s.toReview();
+  await s.toResult();
   assert.equal(s.calls[0].image, JPEG);
-  assert.equal(rows(s).length, 2);
-  assert.match(rows(s)[0].textContent, /90% sure/);
-  assert.match(rows(s)[1].textContent, /40% sure.*check/i);
-  assert.equal(s.logged().length, 0, 'nothing before confirmation');
-
-  const confirm = byText(s.sheets, 'button', 'Log 2 items');
-  await confirm.click();
-  await confirm.click(); // a double tap must not log twice
-  assert.equal(s.logged().length, 2);
+  assert.equal(s.calls[0].token, 'tok-1');
+  assert.equal(s.logged().length, 2, 'logged without a confirm step');
   assert.ok(s.logged().every((p) => p.viaPhoto));
   assert.equal(s.tracker.totals().calories, 508);
+  assert.match(s.root.textContent, /Chicken/, 'the log behind the sheet is up to date');
+  assert.match(s.sheets.textContent, /Added to (Breakfast|Lunch|Dinner|Snacks)/);
+  assert.match(s.sheets.textContent, /90% sure/);
+  assert.match(s.sheets.textContent, /40% sure.*check/i);
+  assert.equal(s.account.syncs, 1);
+  assert.match(s.sheets.textContent, /Saved to your account/);
+  await s.click('Done');
   assert.equal(s.sheets.textContent, '');
-  assert.match(s.root.textContent, /Chicken/);
+  assert.equal(s.logged().length, 2);
+  s.views.unmount();
+});
+
+test('the result says when the account copy has to wait, and nothing about an account when signed out', async () => {
+  const waiting = screen({ account: fakeAccount({ sync: async () => 'waiting' }) });
+  await waiting.toResult();
+  assert.match(waiting.sheets.textContent, /Saved on this device\. It reaches your account later/);
+  waiting.views.unmount();
+
+  const out = screen({ account: fakeAccount({ signedIn: false }) });
+  await out.toResult();
+  assert.equal(out.account.syncs, 0);
+  assert.doesNotMatch(out.sheets.textContent, /account/i);
+  out.views.unmount();
+});
+
+test('Undo removes exactly what the photo added', async () => {
+  const s = screen();
+  s.tracker.quickAdd({ mealGroup: 'lunch', calories: 100 });
+  await s.toResult();
+  await s.click('Undo');
+  assert.equal(s.tracker.totals().calories, 100);
+  assert.equal(s.sheets.textContent, '');
+  assert.equal(s.account.syncs, 2, 'the removal is synced too');
   s.views.unmount();
 });
 
 test('the photo is never stored', async () => {
   const s = screen();
-  await s.toReview();
-  await s.click('Log 2 items');
+  await s.toResult();
   const stored = s.backend.keys().map((k) => s.backend.get(k)).join('');
   assert.ok(stored.length > 0);
   assert.ok(!stored.includes(JPEG));
   s.views.unmount();
 });
 
-test('portions rescale the nutrients and items can be deleted', async () => {
+test('Change rescales portions and deletes items; saving replaces the logged entries', async () => {
   const s = screen();
-  await s.toReview();
+  await s.toResult();
+  await s.click('Change');
   const grams = fieldInput(rows(s)[0], 'Grams');
   await type(grams, '100');
   assert.match(rows(s)[0].textContent, /130 kcal/);
   await type(grams, '');
-  await s.click('Log 2 items');
-  assert.equal(s.logged().length, 0, 'an empty portion is refused');
+  await s.click('Save changes');
+  assert.equal(s.tracker.totals().calories, 508, 'an empty portion changes nothing');
   assert.match(document.getElementById('toasts').textContent, /grams/i);
   await type(grams, '400');
   await rows(s)[1].querySelector('.icon-btn').click();
   assert.equal(rows(s).length, 1);
-  await s.click('Log 1 item');
-  assert.deepEqual(s.logged().map((p) => [p.name, p.calories, p.protein]), [['Rice', 520, 10]]);
+  await s.click('Save changes');
+  assert.deepEqual(s.tracker.entries().map((e) => [e.name, e.calories, e.protein]), [['Rice', 520, 10]]);
+  assert.match(s.sheets.textContent, /Added to .*Rice/s);
   s.views.unmount();
 });
 
-test('deleting every item leaves nothing to log', async () => {
+test('deleting every item in Change leaves only Undo', async () => {
   const s = screen();
-  await s.toReview();
+  await s.toResult();
+  await s.click('Change');
   await rows(s)[0].querySelector('.icon-btn').click();
   await rows(s)[0].querySelector('.icon-btn').click();
-  assert.equal(byText(s.sheets, 'button', 'Log 0 items').disabled, true);
-  s.views.unmount();
-});
-
-test('Cancel on the review logs nothing', async () => {
-  const s = screen();
-  await s.toReview();
-  await s.click('Cancel');
-  assert.equal(s.sheets.textContent, '');
-  assert.equal(s.logged().length, 0);
+  assert.equal(byText(s.sheets, 'button', 'Save changes').disabled, true);
+  await s.click('Back');
+  await s.click('Undo');
+  assert.equal(s.tracker.entries().length, 0);
   s.views.unmount();
 });
 
 test('Cancel while analyzing aborts the request and ignores a late answer', async () => {
   let answer;
   const s = screen({ analyze: () => new Promise((r) => { answer = r; }) });
-  await s.toReview();
+  await s.toResult();
   assert.match(s.sheets.textContent, /Analyzing/);
   await s.click('Cancel');
   assert.equal(s.calls[0].signal.aborted, true);
@@ -263,15 +294,15 @@ test('Cancel while analyzing aborts the request and ignores a late answer', asyn
 
 test('an error offers retry, and quick add still logs without the photo flag', async () => {
   const s = screen({ analyze: async (_, __, n) => { if (n === 1) throw new Error('The analysis server could not be reached.'); return structuredClone(ITEMS); } });
-  await s.toReview();
+  await s.toResult();
   assert.match(s.sheets.textContent, /could not be reached/);
   assert.ok(byText(s.sheets, 'button', 'Search food'), 'Open Food Facts stays one tap away');
   await s.click('Try again');
-  assert.equal(rows(s).length, 2);
-  await s.click('Cancel');
+  assert.equal(s.logged().length, 2);
+  await s.click('Done');
 
   const failing = screen({ analyze: async () => { throw new Error('boom'); } });
-  await failing.toReview();
+  await failing.toResult();
   await failing.click('Quick add');
   await type(fieldInput(failing.sheets, 'Calories (kcal)'), '300');
   await failing.click('Add');
@@ -282,7 +313,7 @@ test('an error offers retry, and quick add still logs without the photo flag', a
 
 test('an unreadable picture shows an error and sends nothing', async () => {
   const s = screen({ compress: async () => { throw new Error('This picture could not be read.'); } });
-  await s.toReview();
+  await s.toResult();
   assert.match(s.sheets.textContent, /could not be read/);
   assert.equal(s.calls.length, 0);
   assert.ok(byText(s.sheets, 'button', 'Choose another photo'));
@@ -305,7 +336,7 @@ test('the camera takes a photo, then stops', async () => {
   assert.equal(video.hidden, false);
   await s.click('Take photo');
   assert.equal(media.track.stopped, true);
-  assert.equal(rows(s).length, 2);
+  assert.equal(s.logged().length, 2);
   s.views.unmount();
 });
 
@@ -328,38 +359,56 @@ test('closing the sheet stops the camera; a refused camera keeps the file picker
   refused.views.unmount();
 });
 
-// ---------- away from the PC (Netlify copy, phone) ----------
-test('the analysis exists only on this PC (localhost)', () => {
-  for (const host of ['localhost', '127.0.0.1', '[::1]', 'LOCALHOST']) assert.equal(analysisAvailable(host), true, host);
-  for (const host of ['fitquest-timo7.netlify.app', '192.168.1.20', '', undefined, null]) assert.equal(analysisAvailable(host), false, String(host));
+// ---------- sign-in (online address) ----------
+const failure = (message, code) => Object.assign(new Error(message), { code });
+
+test('sign-in is needed on the public HTTPS address, not on the plain http server of the PC', () => {
+  assert.equal(signInNeeded('https:'), true);
+  assert.equal(signInNeeded('http:'), false);
 });
 
-test('away from the PC, Photo says so calmly, sends nothing and offers search and barcode', async () => {
-  const s = screen({ available: false });
-  await s.openPhoto();
-  assert.match(s.sheets.textContent, /Photo analysis works only on your PC at home\./);
-  assert.match(s.sheets.textContent, /Use search, barcode or a saved meal\./);
-  assert.doesNotMatch(s.sheets.textContent, /Anthropic|failed|error/i, 'no privacy question and no error');
-  assert.equal(s.sheets.querySelector('.nutrition-file'), null, 'no camera or file picker');
-  assert.ok(!byText(s.sheets, 'button', 'Saved meals'), 'no saved meals yet');
-  assert.equal(s.db.doc('photoConsent', { local: true }).get(false), false, 'consent is not touched');
-  await s.click('Barcode');
-  assert.ok(fieldInput(s.sheets, 'Barcode'), 'the barcode sheet opens');
-  await s.click('✕');
-  await s.openPhoto();
-  await s.click('Search food');
-  assert.match(s.sheets.textContent, /Search food/);
-  assert.equal(s.calls.length + s.compressed.count, 0, 'nothing compressed or sent');
-  s.views.unmount();
+test('the analyzer sends the sign-in token, uses the configured address and keeps the error code', async () => {
+  const calls = [];
+  const analyze = createAnalyzer({ url: 'https://api.example/api/analyze', fetch: async (url, init) => { calls.push([url, init]); return response(429, { error: { code: 'limit_reached', message: 'Daily limit.' } }); } });
+  await assert.rejects(analyze('QUJD', { token: 'tok-1' }), (e) => e.code === 'limit_reached' && /Daily limit/.test(e.message));
+  assert.equal(calls[0][0], 'https://api.example/api/analyze');
+  assert.equal(calls[0][1].headers.Authorization, 'Bearer tok-1');
 });
 
-test('away from the PC, a saved meal is one tap away', async () => {
-  const s = screen({ available: false });
-  s.tracker.logPhoto([entry('Oats', 350)], { mealGroup: 'breakfast' });
-  s.tracker.meals.create({ name: 'My breakfast', mealGroup: 'breakfast', entries: s.tracker.entries() });
+test('signed out online: asks to sign in, sends nothing, keeps search and barcode', async () => {
+  const s = screen({ needsSignIn: true, account: fakeAccount({ signedIn: false }) });
   await s.openPhoto();
-  await s.click('Saved meals');
-  assert.match(s.sheets.textContent, /Saved meals.*My breakfast/s);
+  assert.match(s.sheets.textContent, /Sign in/);
+  assert.equal(s.sheets.querySelector('.nutrition-file'), null);
+  assert.ok(byText(s.sheets, 'button', 'Search food'));
+  assert.ok(byText(s.sheets, 'button', 'Barcode'));
+  await s.click('Sign in');
+  assert.equal(s.account.opened, 1);
   assert.equal(s.calls.length + s.compressed.count, 0);
   s.views.unmount();
+});
+
+test('signed in online: the privacy note names the Netlify site and Anthropic', async () => {
+  const s = screen({ needsSignIn: true });
+  await s.openPhoto();
+  assert.match(s.sheets.textContent, /through your Netlify site to Anthropic/);
+  assert.doesNotMatch(s.sheets.textContent, /local/i);
+  s.views.unmount();
+});
+
+test('a refused code offers sign-in; a used-up limit offers no retry; nothing is logged', async () => {
+  const refused = screen({ needsSignIn: true, analyze: async () => { throw failure('Your sync code is not valid.', 'unauthorized'); } });
+  await refused.toResult();
+  assert.ok(!byText(refused.sheets, 'button', 'Try again'));
+  await refused.click('Sign in');
+  assert.equal(refused.account.opened, 1);
+  assert.equal(refused.logged().length, 0);
+
+  const limit = screen({ analyze: async () => { throw failure('Daily limit reached.', 'limit_reached'); } });
+  await limit.toResult();
+  assert.match(limit.sheets.textContent, /Daily limit reached/);
+  assert.ok(!byText(limit.sheets, 'button', 'Try again'));
+  assert.ok(byText(limit.sheets, 'button', 'Quick add'));
+  assert.equal(limit.logged().length, 0);
+  limit.views.unmount();
 });

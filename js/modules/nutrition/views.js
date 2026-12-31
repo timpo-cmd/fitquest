@@ -1,7 +1,7 @@
 // Screen and sheets of the nutrition tracker. Owner: Nutrition Developer.
 // User and Open Food Facts text only goes through ui.h() children (textContent), never innerHTML.
 import { scaleMacros, isBarcode } from './logic.js';
-import { createAnalyzer, compressImage, analysisAvailable } from './photo.js';
+import { createAnalyzer, compressImage, signInNeeded } from './photo.js';
 import { photoSheet } from './photo-view.js';
 import { editMealSheet, foodCount, mealTotals, saveMealSheet } from './meals-view.js';
 import { mondayOf } from './week.js';
@@ -21,7 +21,7 @@ function mealByTime(hour = new Date().getHours()) {
 function browserPhoto() {
   const media = globalThis.navigator?.mediaDevices;
   return {
-    available: analysisAvailable(),
+    needsSignIn: signInNeeded(),
     analyze: createAnalyzer(),
     compress: (source) => compressImage(source),
     getUserMedia: media?.getUserMedia ? (c) => media.getUserMedia(c) : undefined,
@@ -290,13 +290,31 @@ export function createViews({ tracker, off, db, photo }) {
   }
 
   // ---------- add: photo ----------
+  /** Logs the photo result without closing its sheet; a changed result is stored first, then the old entries go. */
+  function savePhoto(items, mealGroup, replaceIds) {
+    let ids;
+    try {
+      ids = tracker.logPhoto(items, { mealGroup }).map((e) => e.id);
+      if (replaceIds.length) tracker.removeEntries(replaceIds);
+    } catch (e) { ui.toast(e.message, { variant: 'danger' }); return null; }
+    render();
+    return { ids, mealGroup, label: GROUPS[mealGroup] };
+  }
+  function removePhoto(ids) {
+    try { tracker.removeEntries(ids); }
+    catch (e) { ui.toast(e.message, { variant: 'danger' }); return false; }
+    ui.toast('Removed again', { variant: 'success' });
+    render();
+    return true;
+  }
+
   function photoLog(group) {
     photoSheet({
-      ui, db, photo: photo ?? browserPhoto(), open,
+      ui, db, photo: photo ?? browserPhoto(), account: ctx.account, open,
       mealSelect: () => mealSelect(group),
-      save: (items, mealGroup) => attempt(() => tracker.logPhoto(items, { mealGroup }), 'Added'),
+      save: savePhoto, remove: removePhoto,
       fallbacks: [{ label: 'Quick add', run: () => quickAdd(group) }, { label: 'Search food', run: () => search(group) }],
-      elsewhere: [{ label: 'Search food', run: () => search(group) }, { label: 'Barcode', run: () => barcode(group) },
+      signedOutFallbacks: [{ label: 'Search food', run: () => search(group) }, { label: 'Barcode', run: () => barcode(group) },
         ...(tracker.meals.list().length ? [{ label: 'Saved meals', run: () => addMenu(group) }] : [])],
     });
   }

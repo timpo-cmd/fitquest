@@ -53,6 +53,7 @@ The storage namespace `gamification` of the removed module stays valid only so t
 | `ctx.workoutSummary({ workoutId, earlier })` | cards all modules add to the summary of a workout (their `workoutSummary` hook), `Node[]` |
 | `ctx.settings` | `get() → { units: 'kg'\|'lb', reducedMotion: 'system'\|'on'\|'off' }`, `motionAllowed() → bool` |
 | `ctx.slots` | `fx` (full-screen overlay, pointer-events none; **ranks only**, e.g. a short rank-up highlight). The header HUD slot is gone. |
+| `ctx.account` | the sign-in (sync code): `signedIn()`, `token()`, `openSignIn()`, `sync() → 'saved' \| 'waiting'` (used by the meal photo) |
 | `ctx.params` | only in `mount`: route parts after the module route |
 
 Address other modules may link to: `#/progress/<encodeURIComponent(exerciseKey(name))>` = detail page of an exercise (ranks).
@@ -233,6 +234,21 @@ encryption), `safety.js` (safety copy), server `netlify/sync-core.mjs` (Netlify 
 - **Server storage** (Netlify Blobs `fq-sync`, eu-central-1, strong): `auth` `{ base, hash, at, wipedAt? }`, packages
   `p/<gen>/<ms>-<device>-<rand>`, gen = first 20 hex of sha256(valid fingerprint). Valid fingerprint = `auth.hash` while
   `auth.base` = `SYNC_ACCESS_HASH`, else `SYNC_ACCESS_HASH` itself (new start key at Netlify = emergency reset).
+- **Accounts:** a sync code is an account. The owner's is `SYNC_ACCESS_HASH`; more people = their start keys in `SYNC_MORE_HASHES`
+  (comma separated), stored the same way below `u/<first 20 hex of the start key>/`. No request names an account: the token alone
+  decides, so a code never reaches the data of another one.
+
+### 4.1 Photo analysis: `POST /api/analyze`
+
+Logic `netlify/analyze-core.mjs`; online `netlify/functions/analyze.mjs` (Claude through Netlify AI Gateway), on the PC `serve.js`.
+- Request: `{ image: <base64, no data: prefix>, mimeType: 'image/jpeg' }` as `application/json`; online also
+  `Authorization: Bearer <token of core/sync>` (localhost ignores it).
+- 200: `{ items: [{ name, grams, kcal, protein, carbs, fat, confidence 0-1 }], source: 'netlify'|'cli'|'api' }`; values for that portion,
+  `items: []` = no food. Errors: `{ error: { code, message } }`: 400 `bad_request`, 401 `unauthorized`, 413 `payload_too_large`, 429
+  `too_many` | `limit_reached`, 502 `analysis_failed`, 503/504 `unavailable`. The app never retries by itself (credits).
+- Limits (`ANALYZE_LIMITS`): 3 MB, 6 per minute and address, 10 photos per account and day (UTC), 100 per month for the whole site.
+  Counters in the Blobs store `fq-photo`. The photo is neither stored nor logged.
+- The AI key is injected by Netlify into the function only. Never set `ANTHROPIC_API_KEY` at Netlify: it would replace the free gateway.
 
 ## 5. Design & security rules
 
