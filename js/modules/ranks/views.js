@@ -298,6 +298,12 @@ function balanceCard(ctx, exercises) {
     missing.length ? ui.h('p', { class: 'ranks-balance__missing' }, ui.h('strong', {}, 'Not measured yet: '), missing.map((m) => m.label).join(', ')) : null);
 }
 
+/** Way into the Pro Benchmark page (pro-view.js). */
+export function proEntry(ui) {
+  return ui.card({ class: 'ranks-pro-entry', title: 'Compare with the pros', subtitle: 'Your squat, bench press and deadlift next to powerlifting competitors and the elite' },
+    ui.h('a', { class: 'fq-btn fq-btn--block', href: '#/progress/pro-benchmark' }, 'Open Pro Benchmark'));
+}
+
 /** Renders #/progress into root from a computeRanks() view. */
 /** shareCard(ctx, view) opens the rank card (card-view.js). */
 export function renderProgress(root, ctx, view, { shareCard } = {}) {
@@ -309,6 +315,7 @@ export function renderProgress(root, ctx, view, { shareCard } = {}) {
       text: 'Check off sets in a workout: every exercise gets its estimated 1RM here, and lifts like squat, bench press or pull-ups get a rank from Unranked to Grandmaster.',
       action: ui.button({ label: 'Go to training', variant: 'primary', onClick: () => ctx.navigate('training') }),
     })));
+    root.append(proEntry(ui));
     return;
   }
   const stack = ui.h('div', { class: 'ranks-stack' });
@@ -321,6 +328,7 @@ export function renderProgress(root, ctx, view, { shareCard } = {}) {
     const map = muscleCard(ctx, view);
     if (map) stack.append(map, balanceCard(ctx, view.exercises));
   }
+  stack.append(proEntry(ui));
   const history = timelineCard(ctx, view.timeline);
   if (history) stack.append(history);
   stack.append(...view.exercises.map((e) => exerciseCard(ctx, e)));

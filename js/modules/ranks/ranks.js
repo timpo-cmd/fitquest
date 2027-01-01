@@ -6,6 +6,7 @@ import { createRanks } from './service.js';
 import { openCard } from './card-view.js';
 import { renderExercise } from './detail.js';
 import { gainsCard } from './summary.js';
+import { renderProBenchmark } from './pro-view.js';
 import { renderProgress, showRankUp, showStronger } from './views.js';
 
 const ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.4 6.8 19.1l1-5.8L3.5 9.2l5.9-.9L12 3Z"/></svg>';
@@ -36,9 +37,11 @@ export default {
     this.unmount();
     const [key] = ctx.params ?? [];
     const state = { metric: 'score' };
+    const pro = {}; // Pro Benchmark: typed numbers and chosen position, kept while the page is open, never stored
     const draw = () => {
       ctx.ui.clear(root);
-      if (key) renderExercise(root, ctx, svc.view(), key, state); else renderProgress(root, ctx, svc.view(), { shareCard: openCard });
+      if (key === 'pro-benchmark') renderProBenchmark(root, ctx, { view: svc.view(), state: pro });
+      else if (key) renderExercise(root, ctx, svc.view(), key, state); else renderProgress(root, ctx, svc.view(), { shareCard: openCard });
     };
     draw();
     offScreen = ['ranks.tier.changed', 'app.settings.changed', 'profile.updated', 'profile.bodyweight.logged', 'profile.bodyweight.removed', 'training.set.logged', 'training.set.unlogged',

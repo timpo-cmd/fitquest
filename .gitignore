@@ -11,3 +11,6 @@ _verify_tmp/
 *.log
 Thumbs.db
 .DS_Store
+
+# downloaded raw data for scripts/build-pro-data.mjs
+data/raw/

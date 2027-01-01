@@ -1,6 +1,7 @@
 # FitQuest
 
-Local-first, installable fitness PWA: profile-based nutrition goals, training log and strength ranks per lift.
+Local-first, installable fitness PWA: profile-based nutrition goals, training log, strength ranks per lift and a comparison with
+competition powerlifters. Live: <https://fitquest-timo7.netlify.app> · written with Claude Code, an AI coding assistant.
 Vanilla JS (ES modules), **no build step; the app has no dependencies**. All data stays on the device (localStorage);
 optionally it syncs, end-to-end encrypted, between your own devices through your own Netlify site (see **Sync**).
 
@@ -29,6 +30,8 @@ Open <http://localhost:8080> and leave the terminal open (Ctrl+C stops). The ser
 6. **Progress** ranks every lift from Unranked to Grandmaster (estimated 1RM vs. bodyweight, German or English
    exercise names), with an overall rank; see `docs/ranks.md`. ⚙ switches kg/lb, animations and backup; ⚙ → Profile &
    goals edits the profile (first start: `docs/profile.md`).
+7. **Progress → Open Pro Benchmark** sets squat, bench press and deadlift against 110,551 powerlifting competitors and 1,575 elite
+   lifters (public-domain data of [OpenPowerlifting](https://www.openpowerlifting.org)); see `docs/pro-benchmark.md`.
 
 ### Offline and install
 
@@ -58,7 +61,7 @@ index.html              shell (header, screen, tab bar, overlay layers), CSP
 manifest.webmanifest    PWA manifest  ·  icons/   app icons
 sw.js                   service worker (one complete version from the cache; raise CACHE_VERSION with every change)
 serve.js / start.cmd    local static server (+ /api/analyze, + /api/sync in memory)
-css/tokens.css          dark-neon design tokens  ·  base.css layout  ·  components.css shared .fq-* components
+css/tokens.css          design tokens  ·  base.css layout  ·  components.css shared .fq-* components
 js/app.js               bootstrap, module registry, router wiring, settings (motion, units, backup, reset)
 js/core/contract.js     event contract (validated on every emit)
 js/core/events.js       event bus
@@ -66,7 +69,7 @@ js/core/storage.js      versioned local storage + sync outbox
 js/core/sync.js         sync engine + auto timing  ·  sync-view.js Settings card  ·  crypt.js / words.js code + encryption
 js/core/safety.js       safety copy (IndexedDB) before a device joins the sync
 netlify/                server: sync-core.mjs (sync, accounts), analyze-core.mjs (photo), functions/*.mjs (Netlify Functions)
-scripts/                sync-setup.mjs (first code), deploy.mjs (npm run deploy)
+scripts/                sync-setup.mjs (first code), deploy.mjs (npm run deploy), build-pro-data.mjs (Pro Benchmark data)
 js/core/router.js       hash router  #/<module>/<params>
 js/core/ui.js           shared UI components
 js/core/exercises.js    exercise library: names, muscles, rank standard, search
@@ -159,6 +162,10 @@ enter its start key at Netlify, `npm run deploy` (15 credits). That resets the c
 Local test: `SYNC_ACCESS_HASH=<start key> node serve.js` serves `/api/sync` from memory (gone when the server stops).
 
 ## Releases
+
+### 2027-01-01 – Pro Benchmark (cache `fitquest-v28`)
+- New page `#/progress/pro-benchmark`: where you stand among all competitors and the elite, weakest lift, share over time, own numbers.
+- Only public-domain data (OpenPowerlifting). The sync and photo functions did not change.
 
 ### 2026-12-28 – photo analysis online (cache `fitquest-v21`)
 - Photo analysis works on the live site: sign in with the 6-word sync code, take or pick a photo, the entry is logged at once (Change/Undo).

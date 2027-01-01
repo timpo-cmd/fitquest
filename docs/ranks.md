@@ -28,6 +28,17 @@ Replaces the old gamification (XP, levels, badges, streaks, HUD, confetti/rocket
   (one Tab stop, Home/End) show any other day.
 - Everything on both pages comes from one `computeRanks()` result, so rank, chart and rank history cannot disagree.
 
+## Pro Benchmark (`#/progress/pro-benchmark`)
+- Opened from the card "Compare with the pros" in the Ranks tab. Squat, bench and deadlift next to all powerlifting
+  competitors and elite powerlifters. No rank, score or reward comes from this page. Method, data and limits: [pro-benchmark.md](pro-benchmark.md).
+- Code: `pro-view.js` (page), `pro-benchmark.js` (calculation), `pro-data.js` (generated). Tests: `tests/pro-view.test.mjs`,
+  `tests/pro-benchmark.test.mjs`.
+- "Where you stand" shows the share of both powerlifting groups that is weaker; the card below switches between "All competitors"
+  (start) and "Elite". The choice is kept while the page is open, not stored.
+- "Your share over time" draws the best set of each month as a share of the elite median, per lift, from two months of data on.
+- A set of up to 10 reps is preferred there if it reaches 90 % of the highest estimate, so the 1RM can be lower than in this tab.
+- "Try other numbers" compares typed or example numbers without saving them; they are labelled as such on the page.
+
 ## Workout summary
 "Stronger" card in training's summary (hook `workoutSummary`, `summary.js`): ranked lifts whose best score of all workouts up to
 this one is higher than the best of the workouts before it, "495 → 528 (+33)", with the old and new tier if it changed. A lift
